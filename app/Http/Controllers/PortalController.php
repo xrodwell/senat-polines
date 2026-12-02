@@ -12,6 +12,7 @@ use App\Http\Controllers\Portal\Traits\HasPortalAuth;
 use App\Http\Controllers\Portal\Traits\HasVotingAndAttendance;
 use App\Support\PublicNewsApi;
 use App\Support\SenatDirectory;
+use Illuminate\Http\Client\Pool;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
@@ -188,11 +189,137 @@ class PortalController extends Controller
      */
     public function minutes(): View
     {
+        $meetings = $this->meetings->all();
+        $idUser = (int) (auth()->id() ?: session('auth_user_id'));
+
         return view('portal.minutes', [
-            'meetings' => $this->meetings->all(),
+            'meetings' => $meetings,
             'archives' => $this->archives->all(),
-            'idUser' => (int) (auth()->id() ?: session('auth_user_id')),
+            'notulensiByMeeting' => $this->fetchNotulensiMap(),
+            'myUploads' => $this->fetchUserUploadsAcrossMeetings($meetings, $idUser),
+            'idUser' => $idUser,
         ]);
+    }
+
+    /**
+     * Ambil seluruh unggahan lampiran milik pengguna aktif lintas semua rapat.
+     *
+     * @param  array<int, array<string, mixed>>  $meetings
+     * @return array<int, array<string, mixed>>
+     */
+    private function fetchUserUploadsAcrossMeetings(array $meetings, int $userId): array
+    {
+        $base = PublicNewsApi::backendBaseUrl();
+        if ($userId <= 0 || $base === null || empty($meetings)) {
+            return [];
+        }
+
+        $meetingTitles = collect($meetings)->pluck('title', 'id')->all();
+        $token = session('auth_token');
+
+        try {
+            $responses = Http::pool(function (Pool $pool) use ($meetings, $base, $token) {
+                foreach ($meetings as $meeting) {
+                    $idRapat = (int) ($meeting['id'] ?? 0);
+                    if ($idRapat <= 0) {
+                        continue;
+                    }
+                    $req = $pool->as((string) $idRapat)->acceptJson()->timeout(3);
+                    if ($token) {
+                        $req = $req->withToken($token);
+                    }
+                    $req->get("{$base}/api/rapat/{$idRapat}/lampiran");
+                }
+            });
+
+            $uploads = [];
+            foreach ($responses as $idRapatKey => $res) {
+                if (! $res || ! method_exists($res, 'successful') || ! $res->successful()) {
+                    continue;
+                }
+                $rows = $res->json();
+                if (! is_array($rows)) {
+                    continue;
+                }
+                $idRapat = (int) $idRapatKey;
+                foreach ($rows as $row) {
+                    if (! is_array($row) || (int) ($row['id_user'] ?? 0) !== $userId) {
+                        continue;
+                    }
+                    $uploads[] = [
+                        'id' => (int) ($row['id_lampiran'] ?? $row['id'] ?? 0),
+                        'id_rapat' => $idRapat,
+                        'meeting_title' => (string) ($meetingTitles[$idRapat] ?? ('Rapat #' . $idRapat)),
+                        'name' => (string) ($row['nama'] ?? 'Dokumen'),
+                        'size' => (int) ($row['ukuran'] ?? 0),
+                        'url' => (string) ($row['url'] ?? '#'),
+                        'created_at' => (string) ($row['created_at'] ?? ''),
+                    ];
+                }
+            }
+
+            usort($uploads, fn (array $a, array $b) => strcmp($b['created_at'], $a['created_at']));
+
+            return $uploads;
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /**
+     * Ambil notulensi resmi dari Backend API yang dipetakan berdasarkan id_rapat.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function fetchNotulensiMap(): array
+    {
+        $base = PublicNewsApi::backendBaseUrl();
+        if ($base === null) {
+            return [];
+        }
+
+        try {
+            $response = Http::acceptJson()->timeout(3)->get($base . '/api/notulensi', ['all' => 'true']);
+            if (! $response->successful()) {
+                return [];
+            }
+
+            $payload = $response->json();
+            $rows = is_array($payload['data'] ?? null)
+                ? $payload['data']
+                : (is_array($payload) ? $payload : []);
+
+            $map = [];
+            foreach ($rows as $row) {
+                if (! is_array($row)) {
+                    continue;
+                }
+                $idRapat = (int) ($row['id_rapat'] ?? 0);
+                $idNotulen = (int) ($row['id_notulensi'] ?? 0);
+                if ($idRapat <= 0 || isset($map[$idRapat])) {
+                    continue;
+                }
+
+                $map[$idRapat] = [
+                    'id' => $idNotulen,
+                    'id_rapat' => $idRapat,
+                    'id_user' => (int) ($row['id_user'] ?? 0),
+                    'meeting_title' => trim((string) ($row['rapat']['nama_agenda'] ?? '')),
+                    'isi' => trim((string) ($row['isi_notulensi'] ?? '')),
+                    'status' => trim((string) ($row['status'] ?? '')),
+                    'rekomendasi' => trim((string) ($row['rekomendasi_keputusan'] ?? '')),
+                    'tanggal' => trim((string) ($row['tanggal_dibuat'] ?? $row['created_at'] ?? '')),
+                    'penulis' => trim((string) ($row['user']['nama'] ?? '')),
+                    'pdf_url' => ! empty($row['berkas_pdf_url'])
+                        ? (string) $row['berkas_pdf_url']
+                        : ($idNotulen > 0 ? "{$base}/api/notulensi/{$idNotulen}/pdf" : null),
+                ];
+            }
+
+            return $map;
+        } catch (\Throwable) {
+            return [];
+        }
     }
 
     /**
