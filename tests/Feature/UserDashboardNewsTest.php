@@ -48,7 +48,8 @@ class UserDashboardNewsTest extends TestCase
         $response->assertStatus(200);
         $response->assertSee('Warta &amp; Pengumuman', false);
         $response->assertSee('Up-to-date', false);
-        $response->assertSee('+ Tulis Berita', false);
+        $response->assertDontSee('Tulis Berita', false);
+        $response->assertDontSee('Kelola Warta', false);
         $response->assertSee('Sidang Pleno Database Terintegrasi', false);
         $response->assertDontSee('Berita Utama Terkini 6af400a770ba9', false);
     }
@@ -85,9 +86,30 @@ class UserDashboardNewsTest extends TestCase
         $response->assertDontSee('Berita Utama Terkini 6af400a770ba9', false);
     }
 
-    public function test_user_can_create_and_publish_news_from_dashboard(): void
+    public function test_non_admin_anggota_is_blocked_from_posting_news_on_member_dashboard(): void
+    {
+        $response = $this->post(route('portal.news.store'), [
+            'title' => 'Percobaan Berita Anggota',
+            'category' => 'Warta Senat',
+            'body' => 'Tidak diizinkan untuk anggota non-admin.',
+            'status' => 'Terpublikasi',
+        ]);
+
+        $response->assertRedirect(route('portal.dashboard'));
+        $response->assertSessionHas('error');
+    }
+
+    public function test_admin_can_still_post_news_via_protected_route(): void
     {
         $uniqueTitle = 'Berita Utama Terkini ' . uniqid();
+
+        session([
+            'auth_token'            => 'test-token-admin',
+            'auth_token_checked_at' => time(),
+            'auth_user'             => ['id_user' => 1, 'nama' => 'Admin Senat', 'role' => 'admin'],
+            'auth_user_id'          => 1,
+            'auth_user_role'        => 'admin',
+        ]);
 
         Http::fake([
             '*berita' => Http::response([
@@ -98,7 +120,7 @@ class UserDashboardNewsTest extends TestCase
                 'data' => [[
                     'id_berita' => 555,
                     'judul' => $uniqueTitle,
-                    'isi' => 'Naskah rilis pers terverifikasi untuk dashboard anggota.',
+                    'isi' => 'Naskah rilis pers terverifikasi untuk dashboard.',
                     'tanggal_publish' => '2026-11-25 12:00:00',
                     'gambar' => null,
                 ]],
@@ -113,7 +135,7 @@ class UserDashboardNewsTest extends TestCase
         $response = $this->post(route('portal.news.store'), [
             'title' => $uniqueTitle,
             'category' => 'Warta Senat',
-            'body' => 'Naskah rilis pers terverifikasi untuk dashboard anggota.',
+            'body' => 'Naskah rilis pers terverifikasi untuk dashboard.',
             'status' => 'Terpublikasi',
         ]);
 
@@ -121,11 +143,7 @@ class UserDashboardNewsTest extends TestCase
         $response->assertSessionHas('success');
 
         Http::assertSent(fn ($req) => str_ends_with($req->url(), '/api/berita')
-            && $req->hasHeader('Authorization', 'Bearer test-token-anggota')
+            && $req->hasHeader('Authorization', 'Bearer test-token-admin')
             && $req['judul'] === $uniqueTitle);
-
-        $dashboardResponse = $this->get(route('portal.dashboard'));
-        $dashboardResponse->assertStatus(200);
-        $dashboardResponse->assertSee($uniqueTitle, false);
     }
 }

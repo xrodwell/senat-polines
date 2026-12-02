@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
 /**
@@ -545,5 +546,98 @@ class SenatDirectory
             'members' => count(self::members()),
             'period' => self::PERIOD,
         ];
+    }
+
+    /**
+     * Ambil nama periode Senat aktif dari Backend API dengan fallback konstanta direktori.
+     */
+    public static function activePeriodName(?string $baseUrl = null): string
+    {
+        $base = $baseUrl ?? PublicNewsApi::backendBaseUrl();
+        if ($base === null) {
+            return self::PERIOD;
+        }
+
+        try {
+            $response = Http::acceptJson()->timeout(3)->get($base . '/api/periode-senat', ['all' => 'true']);
+            $items = $response->json('data');
+            if ($response->successful() && is_array($items)) {
+                $active = collect($items)->first(fn ($item) => is_array($item) && ! empty($item['is_active']));
+                $selected = is_array($active) ? $active : ($items[0] ?? null);
+                if (is_array($selected) && is_string($selected['nama_periode'] ?? null) && trim($selected['nama_periode']) !== '') {
+                    return trim($selected['nama_periode']);
+                }
+            }
+        } catch (\Throwable) {
+            // Fallback ke periode default direktori saat backend tidak dapat dihubungi.
+        }
+
+        return self::PERIOD;
+    }
+
+    /**
+     * Ambil data Ketua & Sekretaris Senat dari Backend API (/api/struktur-organisasi),
+     * dengan fallback otomatis ke data direktori lokal.
+     *
+     * @return array{chair: array<string, mixed>, secretary: array<string, mixed>}
+     */
+    public static function fetchLeadership(?string $baseUrl = null): array
+    {
+        $chair = self::chair();
+        $secretary = self::secretary();
+
+        $base = $baseUrl ?? PublicNewsApi::backendBaseUrl();
+        if ($base === null) {
+            return compact('chair', 'secretary');
+        }
+
+        try {
+            $response = Http::acceptJson()->timeout(3)->get($base . '/api/struktur-organisasi');
+            $items = $response->json('data');
+            if (! $response->successful() || ! is_array($items) || empty($items)) {
+                return compact('chair', 'secretary');
+            }
+
+            $normalizeLeader = static function (array $row, array $fallback): array {
+                $user = is_array($row['enrollment']['user'] ?? null) ? $row['enrollment']['user'] : [];
+                $komisi = is_array($row['enrollment']['komisi'] ?? null) ? $row['enrollment']['komisi'] : [];
+                $name = trim((string) ($user['nama'] ?? ''));
+                if ($name === '') {
+                    return $fallback;
+                }
+
+                $nip = trim((string) ($user['nim_nip'] ?? '')) ?: ($fallback['nip'] ?? '-');
+                $lecturerMeta = self::LECTURER_DATA[$name] ?? [];
+
+                return [
+                    'id_user' => $user['id_user'] ?? null,
+                    'slug' => self::slug($name),
+                    'name' => $name,
+                    'role' => trim((string) ($row['jabatan'] ?? '')) ?: ($fallback['role'] ?? 'Pimpinan Senat'),
+                    'nip' => $nip,
+                    'jurusan' => $lecturerMeta['jurusan'] ?? ($fallback['jurusan'] ?? ''),
+                    'email' => trim((string) ($user['email'] ?? '')) ?: ($fallback['email'] ?? ''),
+                    'organ' => 'Pimpinan Senat',
+                    'focus' => trim((string) ($komisi['deskripsi'] ?? '')) ?: ($fallback['focus'] ?? ''),
+                    'photo' => ! empty($user['foto_profil']) ? $user['foto_profil'] : ($fallback['photo'] ?? null),
+                ];
+            };
+
+            foreach ($items as $item) {
+                if (! is_array($item)) {
+                    continue;
+                }
+                $jabatan = mb_strtolower(trim((string) ($item['jabatan'] ?? '')));
+                if ($jabatan === 'ketua' || $jabatan === 'ketua senat') {
+                    $chair = $normalizeLeader($item, $chair);
+                } elseif ($jabatan === 'sekretaris' || $jabatan === 'sekretaris senat') {
+                    $secretary = $normalizeLeader($item, $secretary);
+                }
+            }
+        } catch (\Throwable) {
+            // Fallback ke data direktori lokal saat backend tidak dapat dihubungi.
+        }
+
+        return compact('chair', 'secretary');
     }
 }
