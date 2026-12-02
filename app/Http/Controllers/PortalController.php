@@ -169,17 +169,20 @@ class PortalController extends Controller
      */
     public function agenda(): View
     {
-        $userId = auth()->id() ?: session('auth_user_id', 6);
-        $userNama = session('auth_user_name', 'Dr. Sukamto, S.Kom., M.T.');
+        $userId = (int) (auth()->id() ?: session('auth_user_id', 0));
+        $userNama = trim((string) session('auth_user_name', 'Anggota Senat')) ?: 'Anggota Senat';
+        $userNip = trim((string) session('auth_user_nip', '-')) ?: '-';
+        $myAttendanceMap = $this->fetchUserAttendanceMap($userId);
 
         return view('portal.agenda', [
             'activeSession' => $this->meetings->getActiveSession(),
             'currentMember' => [
                 'id' => $userId,
                 'name' => $userNama,
-                'nip' => '19700001',
+                'nip' => $userNip,
             ],
-            'stats' => $this->meetingStats(),
+            'stats' => $this->meetingStats($myAttendanceMap),
+            'myAttendanceMap' => $myAttendanceMap,
             'meetings' => $this->meetings->all(),
         ]);
     }
