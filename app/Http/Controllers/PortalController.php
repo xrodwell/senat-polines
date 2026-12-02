@@ -111,9 +111,13 @@ class PortalController extends Controller
     {
         $newsResult = PublicNewsApi::fetchPage(perPage: 12);
         $published = $newsResult['posts'] ?? [];
+        $userId = (int) (auth()->id() ?: session('auth_user_id', 0));
+        $attendanceMap = $this->fetchUserAttendanceMap($userId);
 
         return view('portal.dashboard', [
-            'stats' => $this->meetingStats(),
+            'stats' => $this->meetingStats($attendanceMap),
+            'myAttendanceMap' => $attendanceMap,
+            'activeVoting' => $this->votings->getActive(),
             'meetings' => $this->meetings->all(),
             'aspirations' => $this->aspirations->all(),
             'announcements' => $published,
