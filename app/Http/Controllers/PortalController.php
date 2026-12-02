@@ -202,6 +202,7 @@ class PortalController extends Controller
     {
         return view('portal.aspirations', [
             'aspirations' => $this->aspirations->all(),
+            'regulations' => $this->regulations->all(),
         ]);
     }
 
