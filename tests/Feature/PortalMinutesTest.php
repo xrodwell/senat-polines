@@ -4,10 +4,24 @@ namespace Tests\Feature;
 
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use App\Repositories\Api\ApiMeetingRepository;
 use Tests\TestCase;
 
 class PortalMinutesTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Cache statis repository rapat harus kosong agar data rapat pada
+        // test ini tidak tertukar dengan test sebelumnya.
+        ApiMeetingRepository::clearCache();
+
+        // Mulai dari factory HTTP yang bersih agar stub dari test lain
+        // tidak menutupi fake pada test ini.
+        Http::swap(new \Illuminate\Http\Client\Factory());
+    }
+
     protected function tearDown(): void
     {
         Http::swap(new \Illuminate\Http\Client\Factory());
