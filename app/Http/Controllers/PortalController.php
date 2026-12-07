@@ -11,6 +11,7 @@ use App\Contracts\VotingRepositoryInterface;
 use App\Http\Controllers\Portal\Traits\HasPortalAuth;
 use App\Http\Controllers\Portal\Traits\HasSecretariatPortal;
 use App\Http\Controllers\Portal\Traits\HasVotingAndAttendance;
+use App\Repositories\Api\ApiMeetingRepository;
 use App\Support\SenatDirectory;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -116,12 +117,32 @@ class PortalController extends Controller
     }
 
     /**
-     * 12B — Agenda & Presensi
+     * 12B — Agenda & Presensi (Daftar Jadwal Hari Ini & Riwayat Rapat Anggota)
      */
     public function agenda(): View
     {
-        $userId = auth()->id() ?: session('auth_user_id', 6);
+        $userId = (int) (auth()->id() ?: session('auth_user_id', 6));
         $userNama = session('auth_user_name', 'Dr. Sukamto, S.Kom., M.T.');
+        $today = now('Asia/Jakarta')->toDateString();
+
+        $invitedMeetings = $this->resolveInvitedMeetings($userId);
+
+        $agendaHariIni = [];
+        $riwayatRapat = [];
+
+        foreach ($invitedMeetings as $meeting) {
+            $statusLower = strtolower((string) ($meeting['status'] ?? ''));
+            $date = (string) ($meeting['date'] ?? '');
+            $isOpen = (bool) ($meeting['is_presensi_open'] ?? false);
+            $isActiveStatus = in_array($statusLower, ['sedang berlangsung', 'berlangsung', 'aktif', 'open', 'dibuka'], true);
+            $isFinished = in_array($statusLower, ['selesai', 'ditutup', 'closed'], true);
+
+            if (!$isFinished && ($date === $today || $isOpen || $isActiveStatus)) {
+                $agendaHariIni[] = $meeting;
+            } elseif ($isFinished || ($date !== '' && $date < $today && !$isOpen && !$isActiveStatus)) {
+                $riwayatRapat[] = $meeting;
+            }
+        }
 
         return view('portal.agenda', [
             'activeSession' => $this->meetings->getActiveSession(),
@@ -131,8 +152,121 @@ class PortalController extends Controller
                 'nip' => '19700001',
             ],
             'stats' => $this->meetingStats(),
-            'meetings' => $this->meetings->all(),
+            'meetings' => $invitedMeetings,
+            'agendaHariIni' => $agendaHariIni,
+            'riwayatRapat' => $riwayatRapat,
         ]);
+    }
+
+    /**
+     * Halaman Scanner Presensi untuk Agenda Rapat Tertentu
+     */
+    public function agendaPresensi(int $rapat): View|RedirectResponse
+    {
+        $userId = (int) (auth()->id() ?: session('auth_user_id', 6));
+        $userNama = session('auth_user_name', 'Dr. Sukamto, S.Kom., M.T.');
+
+        $invitedMeetings = $this->resolveInvitedMeetings($userId);
+        $meeting = null;
+        foreach ($invitedMeetings as $item) {
+            if ((int) ($item['id'] ?? 0) === $rapat) {
+                $meeting = $item;
+                break;
+            }
+        }
+
+        if (!$meeting) {
+            return redirect()->route('portal.agenda')
+                ->with('error', 'Agenda rapat tidak ditemukan atau Anda tidak terdaftar sebagai peserta undangan.');
+        }
+
+        $liveData = $this->meetings instanceof ApiMeetingRepository
+            ? $this->meetings->getLiveAttendance($rapat, true)
+            : $this->meetings->getLiveAttendance($rapat);
+
+        if ($liveData) {
+            $meeting['is_presensi_open'] = (bool) ($liveData['is_presensi_open'] ?? ($meeting['is_presensi_open'] ?? false));
+            $meeting['is_kuorum_locked'] = (bool) ($liveData['is_kuorum_locked'] ?? ($meeting['is_kuorum_locked'] ?? false));
+            if (!empty($liveData['kode_sesi'])) {
+                $meeting['session_code'] = $liveData['kode_sesi'];
+            }
+            if (!empty($liveData['anggota']) && is_array($liveData['anggota'])) {
+                foreach ($liveData['anggota'] as $a) {
+                    if ((int) ($a['id_user'] ?? 0) === $userId) {
+                        $meeting['my_attendance'] = [
+                            'status_kehadiran' => strtolower((string) ($a['status_kehadiran'] ?? 'menunggu')),
+                            'waktu_presensi' => $a['waktu_presensi'] ?? null,
+                            'metode_presensi' => $a['metode_presensi'] ?? null,
+                            'catatan_admin' => $a['catatan_admin'] ?? null,
+                        ];
+                        break;
+                    }
+                }
+            }
+        }
+
+        $tanggalStr = substr((string) ($meeting['date'] ?? now('Asia/Jakarta')->toDateString()), 0, 10);
+        $jamMulai = substr((string) ($meeting['time'] ?? '00:00'), 0, 5);
+        $jadwalMulai = \Illuminate\Support\Carbon::parse("{$tanggalStr} {$jamMulai}", 'Asia/Jakarta');
+        $isLocked = (bool) ($meeting['is_kuorum_locked'] ?? false);
+        $isFinished = in_array(strtolower((string) ($meeting['status'] ?? '')), ['selesai', 'ditutup', 'closed'], true);
+
+        $canSubmitIzin = !$isLocked && !$isFinished && now('Asia/Jakarta')->gte($jadwalMulai);
+        $izinBlockedReason = null;
+        if ($isLocked || $isFinished) {
+            $izinBlockedReason = 'Sesi rapat telah ditutup atau dikunci oleh Sekretariat.';
+        } elseif (now('Asia/Jakarta')->lt($jadwalMulai)) {
+            $izinBlockedReason = 'Izin hanya dapat diisi saat jadwal dimulai (' . $jadwalMulai->format('d/m/Y H:i') . ' WIB).';
+        }
+
+        return view('portal.agenda-presensi', [
+            'meeting' => $meeting,
+            'canSubmitIzin' => $canSubmitIzin,
+            'izinBlockedReason' => $izinBlockedReason,
+            'myAttendance' => $meeting['my_attendance'] ?? [
+                'status_kehadiran' => 'menunggu',
+                'waktu_presensi' => null,
+                'metode_presensi' => null,
+                'catatan_admin' => null,
+            ],
+            'currentMember' => [
+                'id' => $userId,
+                'name' => $userNama,
+                'nip' => '19700001',
+            ],
+        ]);
+    }
+
+    /**
+     * Ambil daftar rapat yang mengundang anggota terkait beserta status kehadirannya.
+     */
+    private function resolveInvitedMeetings(int $userId): array
+    {
+        $allMeetings = $this->meetings instanceof ApiMeetingRepository
+            ? $this->meetings->all(true)
+            : $this->meetings->all();
+
+        $invited = [];
+        foreach ($allMeetings as $m) {
+            if (array_key_exists('invited_user_ids', $m)) {
+                $ids = array_map('intval', (array) $m['invited_user_ids']);
+                if (!in_array($userId, $ids, true)) {
+                    continue;
+                }
+            }
+
+            $statuses = $m['anggota_statuses'] ?? [];
+            $m['my_attendance'] = $statuses[$userId] ?? ($statuses[(string) $userId] ?? [
+                'status_kehadiran' => 'menunggu',
+                'waktu_presensi' => null,
+                'metode_presensi' => null,
+                'catatan_admin' => null,
+            ]);
+
+            $invited[] = $m;
+        }
+
+        return $invited;
     }
 
     /**

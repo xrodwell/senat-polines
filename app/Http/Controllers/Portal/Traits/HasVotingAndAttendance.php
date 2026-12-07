@@ -27,6 +27,22 @@ trait HasVotingAndAttendance
     }
 
     /**
+     * Submit Pengajuan Izin Anggota pada Agenda Rapat
+     */
+    public function submitIzin(Request $request, int $rapat): JsonResponse
+    {
+        $validated = $request->validate([
+            'alasan' => 'required|string|max:255',
+        ]);
+
+        $userId = (int) (auth()->id() ?: session('auth_user_id', 6));
+        $result = $this->meetings->submitIzin($rapat, $userId, trim($validated['alasan']));
+
+        $status = ($result['success'] ?? false) ? 200 : 422;
+        return response()->json($result, $status);
+    }
+
+    /**
      * 12D — E-Voting
      */
     public function voting(): View

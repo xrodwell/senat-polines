@@ -12,6 +12,8 @@ interface MeetingRepositoryInterface
 
     public function submitPresensi(int $userId, ?string $tokenQr = null, ?string $sessionCode = null, ?int $meetingId = null): array;
 
+    public function submitIzin(int $meetingId, int $userId, string $alasan): array;
+
     public function getLiveAttendance(int $meetingId): ?array;
 
     public function generateQr(int $meetingId): ?array;

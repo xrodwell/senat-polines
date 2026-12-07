@@ -44,6 +44,20 @@ class JsonMeetingRepository implements MeetingRepositoryInterface
         ];
     }
 
+    public function submitIzin(int $meetingId, int $userId, string $alasan): array
+    {
+        return [
+            'success' => true,
+            'message' => 'Pengajuan izin berhasil dicatat (Mode Fallback Mock)!',
+            'data' => [
+                'id_rapat' => $meetingId,
+                'id_user' => $userId,
+                'status_kehadiran' => 'izin',
+                'catatan_admin' => 'Izin: ' . $alasan,
+            ],
+        ];
+    }
+
     public function getLiveAttendance(int $meetingId): ?array
     {
         $active = $this->getActiveSession();

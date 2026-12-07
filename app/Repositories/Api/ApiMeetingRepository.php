@@ -42,16 +42,16 @@ class ApiMeetingRepository implements MeetingRepositoryInterface
         return rtrim(env('SENAT_BACKEND_API_URL', env('BACKEND_API_URL', 'http://127.0.0.1:8001/api')), '/');
     }
 
-    public function all(): array
+    public function all(bool $forceRefresh = false): array
     {
-        if (self::$cachedAll !== null && (time() - self::$cachedAllTime) < 10) {
+        if (!$forceRefresh && self::$cachedAll !== null && (time() - self::$cachedAllTime) < 10) {
             return self::$cachedAll;
         }
 
         $apiUrl = $this->getBaseUrl();
 
         try {
-            $response = Http::timeout(3)->get("{$apiUrl}/rapat");
+            $response = Http::timeout(3)->get("{$apiUrl}/rapat", ['per_page' => 100]);
 
             if ($response->successful()) {
                 $items = $response->json('data', []);
@@ -71,9 +71,26 @@ class ApiMeetingRepository implements MeetingRepositoryInterface
                         $waktuRaw = $r['waktu'] ?? '09:00:00';
                         $waktuFmt = substr($waktuRaw, 0, 5) . ' WIB';
 
+                        $hasInviteList = array_key_exists('anggota_rapats', $r) || array_key_exists('anggotaRapats', $r);
                         $anggotaList = is_array($r['anggota_rapats'] ?? $r['anggotaRapats'] ?? null)
                             ? ($r['anggota_rapats'] ?? $r['anggotaRapats'])
                             : [];
+                        $invitedUserIds = $hasInviteList
+                            ? array_values(array_filter(array_map(fn ($a) => (int) ($a['id_user'] ?? 0), $anggotaList)))
+                            : null;
+                        $anggotaStatuses = [];
+                        foreach ($anggotaList as $a) {
+                            $uid = (int) ($a['id_user'] ?? 0);
+                            if ($uid > 0) {
+                                $anggotaStatuses[$uid] = [
+                                    'status_kehadiran' => strtolower((string) ($a['status_kehadiran'] ?? 'menunggu')),
+                                    'waktu_presensi' => $a['waktu_presensi'] ?? null,
+                                    'metode_presensi' => $a['metode_presensi'] ?? null,
+                                    'catatan_admin' => $a['catatan_admin'] ?? null,
+                                ];
+                            }
+                        }
+
                         $totalInvited = isset($r['anggota_rapats_count'])
                             ? (int) $r['anggota_rapats_count']
                             : (isset($r['kuorum']['total_invited']) ? (int) $r['kuorum']['total_invited'] : (count($anggotaList) ?: 34));
@@ -83,7 +100,7 @@ class ApiMeetingRepository implements MeetingRepositoryInterface
                                 ? (int) $r['kuorum']['present_count']
                                 : collect($anggotaList)->filter(fn ($a) => strtolower((string) ($a['status_kehadiran'] ?? '')) === 'hadir' || !empty($a['waktu_presensi']))->count());
 
-                        return [
+                        $mapped = [
                             'id' => $id,
                             'title' => $r['nama_agenda'] ?? 'Agenda Sidang Senat',
                             'type' => $jenis,
@@ -99,7 +116,14 @@ class ApiMeetingRepository implements MeetingRepositoryInterface
                             'is_kuorum_locked' => (bool) ($r['is_kuorum_locked'] ?? false),
                             'id_jenis_rapat' => (int) ($r['id_jenis_rapat'] ?? 1),
                             'id_user' => (int) ($r['id_user'] ?? 1),
+                            'anggota_statuses' => $anggotaStatuses,
                         ];
+
+                        if ($invitedUserIds !== null) {
+                            $mapped['invited_user_ids'] = $invitedUserIds;
+                        }
+
+                        return $mapped;
                     }, $items);
 
                     self::$cachedAll = $result;
@@ -223,6 +247,32 @@ class ApiMeetingRepository implements MeetingRepositoryInterface
             ];
         } catch (\Throwable $e) {
             Log::warning('Gagal submit presensi ke Backend: ' . $e->getMessage());
+            return [
+                'success' => false,
+                'message' => 'Koneksi ke Backend API gagal: ' . $e->getMessage(),
+            ];
+        }
+    }
+
+    /**
+     * Submit Pengajuan Izin Anggota pada Rapat
+     */
+    public function submitIzin(int $meetingId, int $userId, string $alasan): array
+    {
+        self::clearCache();
+        $apiUrl = $this->getBaseUrl();
+        try {
+            $response = $this->http()->timeout(5)->post("{$apiUrl}/rapat/{$meetingId}/izin", [
+                'id_user' => $userId,
+                'alasan' => $alasan,
+            ]);
+
+            return $response->json() ?: [
+                'success' => false,
+                'message' => 'Gagal memproses respon pengajuan izin dari Backend API.',
+            ];
+        } catch (\Throwable $e) {
+            Log::warning("Gagal submit izin rapat {$meetingId}: " . $e->getMessage());
             return [
                 'success' => false,
                 'message' => 'Koneksi ke Backend API gagal: ' . $e->getMessage(),

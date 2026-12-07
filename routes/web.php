@@ -90,6 +90,8 @@ Route::prefix('portal')->group(function (): void {
         Route::get('/dashboard', [PortalController::class, 'dashboard'])->name('portal.dashboard');
         Route::post('/berita/tulis', [PortalController::class, 'storePost'])->name('portal.news.store');
         Route::get('/agenda', [PortalController::class, 'agenda'])->name('portal.agenda');
+        Route::get('/agenda/{rapat}/presensi', [PortalController::class, 'agendaPresensi'])->name('portal.agenda.presensi');
+        Route::post('/agenda/{rapat}/izin', [PortalController::class, 'submitIzin'])->name('portal.agenda.izin');
         Route::get('/notulensi', [PortalController::class, 'minutes'])->name('portal.minutes');
         Route::get('/e-voting', [PortalController::class, 'voting'])->name('portal.voting');
         Route::post('/e-voting/vote', [PortalController::class, 'submitVote'])->name('portal.voting.submit');
