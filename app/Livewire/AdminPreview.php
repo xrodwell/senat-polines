@@ -306,7 +306,6 @@ class AdminPreview extends Component
             'selectedMeetingId' => $this->selectedMeetingId,
             'isPresensiOpen' => $this->isPresensiOpen,
             'isKuorumLocked' => $this->isKuorumLocked,
-            'showQrModal' => $this->showQrModal,
             'sessionCode' => $this->sessionCode,
             'qrToken' => $this->qrToken,
             'liveMeeting' => $this->liveMeeting,

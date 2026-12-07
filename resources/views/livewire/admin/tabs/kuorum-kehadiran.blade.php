@@ -1,44 +1,31 @@
-<section wire:key="screen-kuorum-kehadiran" wire:poll.15s.visible="refreshAttendance" class="rounded-[14px] border border-senat-sidebarLine bg-white p-6 shadow-[0_3px_12px_0_rgba(13,26,41,0.07)] space-y-6">
+<div wire:key="screen-kuorum-kehadiran" wire:poll.15s.visible="refreshAttendance" class="space-y-6">
 
-                    {{-- Meeting Selector Bar in Kuorum --}}
-                    <div class="rounded-xl border border-senat-border bg-slate-50/80 p-3.5 flex flex-wrap items-center justify-between gap-3">
-                        <div class="flex items-center gap-2.5 min-w-0 flex-1">
-                            <span class="text-[11px] font-bold text-senat-muted uppercase shrink-0">Agenda Sidang Kuorum:</span>
-                            <select wire:change="selectMeeting($event.target.value)"
-                                    class="h-8.5 rounded-md border border-senat-border bg-white px-2.5 text-[12px] font-bold text-senat-ink focus:border-senat-link focus:outline-none">
-                                @foreach ($availableMeetings as $m)
-                                    <option value="{{ $m['id'] ?? ($m['id_rapat'] ?? '') }}" {{ ($selectedMeetingId == ($m['id'] ?? ($m['id_rapat'] ?? null))) ? 'selected' : '' }}>
-                                        [{{ $m['status'] ?? 'Terjadwal' }}] {{ $m['title'] ?? ($m['nama_agenda'] ?? 'Sidang Senat') }}
-                                    </option>
-                                @endforeach
-                            </select>
-                        </div>
-                        <span class="text-xs font-semibold text-senat-primary bg-blue-50 px-2.5 py-1 rounded border border-blue-200">
-                            Undangan: {{ $liveKuorum['total_invited'] ?? count($liveAnggota) }} Dosen
-                        </span>
-                    </div>
-                    <div class="flex flex-wrap items-center justify-between gap-4">
-                        <div>
-                            @if ($liveKuorum['is_kuorum'] ?? false)
-                                <x-senat.badge state="success">✓ Kuorum Terpenuhi</x-senat.badge>
-                            @else
-                                <x-senat.badge state="warning">⚠ Belum Memenuhi Kuorum</x-senat.badge>
-                            @endif
-                            <h2 class="mt-3 text-[22px] font-bold text-senat-ink">
-                                Status Kuorum: {{ $liveMeeting['title'] ?? 'Sidang Pleno Senat Akademik' }}
-                            </h2>
-                            <p class="mt-1 text-[13px] text-senat-body">
-                                Ketentuan Statuta Politeknik Negeri Semarang: minimal kehadiran 2/3 anggota aktif untuk keabsahan penetapan keputusan resmi.
-                            </p>
-                        </div>
+    {{-- Meeting Selector Bar --}}
+    @include('livewire.admin.partials.meeting-selector-bar', ['selectorPrefix' => 'kuorum'])
 
-                        <div class="text-right">
-                            <span class="text-[12px] text-senat-muted">Status Presensi:</span>
-                            <div class="font-bold text-[13px] {{ $isPresensiOpen ? 'text-emerald-700' : 'text-slate-700' }}">
-                                {{ $isPresensiOpen ? '● Presensi Sedang Dibuka' : '🔒 Presensi Telah Dikunci' }}
-                            </div>
-                        </div>
-                    </div>
+    <section class="rounded-[14px] border border-senat-sidebarLine bg-white p-6 shadow-[0_3px_12px_0_rgba(13,26,41,0.07)] space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+            <div>
+                @if ($liveKuorum['is_kuorum'] ?? false)
+                    <x-senat.badge state="success">Kuorum Terpenuhi</x-senat.badge>
+                @else
+                    <x-senat.badge state="warning">Belum Memenuhi Kuorum</x-senat.badge>
+                @endif
+                <h2 class="mt-3 text-[22px] font-bold text-senat-ink">
+                    Status Kuorum: {{ $liveMeeting['title'] ?? 'Sidang Pleno Senat Akademik' }}
+                </h2>
+                <p class="mt-1 text-[13px] text-senat-body">
+                    Ketentuan Statuta Politeknik Negeri Semarang: minimal kehadiran 2/3 anggota aktif untuk keabsahan penetapan keputusan resmi.
+                </p>
+            </div>
+
+            <div class="text-right">
+                <span class="text-[12px] text-senat-muted">Status Presensi:</span>
+                <div class="font-bold text-[13px] {{ $isPresensiOpen ? 'text-emerald-700' : 'text-slate-700' }}">
+                    {{ $isPresensiOpen ? 'Presensi Sedang Dibuka' : 'Presensi Telah Dikunci' }}
+                </div>
+            </div>
+        </div>
 
                     {{-- Visual Progress Bar Kuorum --}}
                     <div class="rounded-xl border border-senat-line bg-senat-surface p-5">
@@ -109,4 +96,5 @@
                             </button>
                         </div>
                     </div>
-                </section>
+    </section>
+</div>

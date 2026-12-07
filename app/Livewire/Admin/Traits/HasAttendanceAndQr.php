@@ -17,7 +17,6 @@ trait HasAttendanceAndQr
     public array $liveMeeting = [];
     public array $liveAnggota = [];
     public array $liveKuorum = [];
-    public bool $showQrModal = false;
     public string $qrToken = '';
     public string $sessionCode = '';
     public bool $isPresensiOpen = false;
@@ -57,31 +56,10 @@ trait HasAttendanceAndQr
                 $this->liveKuorum = $res['kuorum'];
             }
             $this->flashMessage = 'QR Presensi dan Kode Sesi resmi telah diaktifkan!';
-            $this->showQrModal = true;
-            $this->dispatch('open-qr-modal');
             $this->dispatch('qr-updated', token: $this->qrToken);
         } else {
             $this->flashMessage = 'Gagal menghasilkan token QR dari Backend.';
         }
-    }
-
-    /**
-     * Buka Modal Tampilan QR
-     */
-    public function openQrModal(): void
-    {
-        if (empty($this->qrToken) || !$this->isPresensiOpen) {
-            $this->generateQrPresensi();
-        } else {
-            $this->showQrModal = true;
-            $this->dispatch('open-qr-modal');
-            $this->dispatch('qr-updated', token: $this->qrToken);
-        }
-    }
-
-    public function closeQrModal(): void
-    {
-        $this->showQrModal = false;
     }
 
     /**
@@ -99,7 +77,6 @@ trait HasAttendanceAndQr
 
         $this->isPresensiOpen = false;
         $this->isKuorumLocked = true;
-        $this->showQrModal = false;
         if ($res && !empty($res['kuorum'])) {
             $this->liveKuorum = $res['kuorum'];
         }
@@ -116,7 +93,7 @@ trait HasAttendanceAndQr
         }
 
         $repo = app(ApiMeetingRepository::class);
-        $notes = 'Divalidasi Sekretariat (' . ucfirst($status) . ') pada ' . now()->format('H:i');
+        $notes = 'Divalidasi Sekretariat pada ' . now('Asia/Jakarta')->format('H:i');
         $res = $repo->validateMemberAttendance($this->activeMeetingId, $userId, $status, $notes);
 
         if ($res && isset($res['undangan'])) {
@@ -128,7 +105,8 @@ trait HasAttendanceAndQr
                     $item['is_edited_by_admin'] = (bool) $undangan['is_edited_by_admin'];
                     $item['catatan_admin'] = $undangan['catatan_admin'];
                     $item['waktu_presensi'] = $undangan['waktu_presensi'];
-                    $item['metode_presensi'] = 'manual_admin';
+                    $item['waktu_update'] = $undangan['waktu_update'] ?? now('Asia/Jakarta')->format('H:i:s');
+                    $item['metode_presensi'] = $undangan['metode_presensi'] ?? 'manual_admin';
                     break;
                 }
             }
@@ -264,8 +242,9 @@ trait HasAttendanceAndQr
                 };
 
                 $metodeLabel = match($a['metode_presensi'] ?? '') {
-                    'qr_scan' => 'QR Scan Mandiri',
-                    'token_input' => 'Input Kode Sesi',
+                    'qr_scan' => 'Scan QR',
+                    'token_input' => 'Kode Sesi',
+                    'izin_mandiri' => 'Mandiri',
                     'manual_admin' => 'Manual Verifikasi Admin',
                     default => '-'
                 };
@@ -379,8 +358,9 @@ trait HasAttendanceAndQr
                 };
 
                 $metodeLabel = match($a['metode_presensi'] ?? '') {
-                    'qr_scan' => 'QR Scan Mandiri',
-                    'token_input' => 'Input Kode Sesi',
+                    'qr_scan' => 'Scan QR',
+                    'token_input' => 'Kode Sesi',
+                    'izin_mandiri' => 'Mandiri',
                     'manual_admin' => 'Manual Verifikasi Admin',
                     default => '-'
                 };
