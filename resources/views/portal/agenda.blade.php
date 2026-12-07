@@ -57,8 +57,8 @@
     @endif
 
     {{-- ================= TABS ================= --}}
-    <div class="rounded-[14px] border border-senat-line bg-white shadow-[0_3px_12px_rgba(13,26,41,0.07)] overflow-hidden">
-        <div role="tablist" aria-label="Kategori agenda" class="flex overflow-x-auto bg-white px-4 pt-3">
+    <div class="inline-flex max-w-full rounded-[14px] border border-senat-line bg-white p-1.5 shadow-[0_3px_12px_rgba(13,26,41,0.07)]">
+        <div role="tablist" aria-label="Kategori agenda" class="flex flex-wrap items-center gap-1.5">
             @foreach ([
                 ['id' => 'hari-ini', 'label' => 'Hari Ini', 'count' => count($agendaHariIni)],
                 ['id' => 'riwayat', 'label' => 'Riwayat Rapat', 'count' => count($riwayatRapat)],
@@ -68,12 +68,13 @@
                         :aria-selected="(tab === '{{ $t['id'] }}').toString()"
                         @click="tab = '{{ $t['id'] }}'"
                         :class="tab === '{{ $t['id'] }}'
-                            ? 'border-b-2 border-senat-primary text-senat-primary font-semibold'
-                            : 'border-b-2 border-transparent text-senat-muted hover:text-senat-ink font-medium'"
-                        class="flex shrink-0 items-center gap-2 whitespace-nowrap px-5 py-3 text-[12px] uppercase tracking-wider transition-colors">
-                    <span aria-hidden="true"><x-senat.icon :name="$t['id'] === 'hari-ini' ? 'calendar' : 'list'" class="h-[18px] w-[18px]" /></span>
+                            ? 'bg-senat-primary text-white font-semibold shadow-xs'
+                            : 'text-senat-muted hover:bg-senat-surface hover:text-senat-ink font-medium'"
+                        class="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] px-4 py-2 text-[12px] uppercase tracking-wider transition-all">
+                    <span aria-hidden="true"><x-senat.icon :name="$t['id'] === 'hari-ini' ? 'calendar' : 'list'" class="h-[16px] w-[16px]" /></span>
                     <span>{{ $t['label'] }}</span>
-                    <span class="rounded-full bg-senat-surface px-2 py-0.5 text-[10.5px] font-bold text-senat-ink tabular-nums">{{ $t['count'] }}</span>
+                    <span :class="tab === '{{ $t['id'] }}' ? 'bg-white/20 text-white' : 'bg-senat-surface text-senat-ink'"
+                          class="rounded-full px-2 py-0.5 text-[10.5px] font-bold tabular-nums transition-colors">{{ $t['count'] }}</span>
                 </button>
             @endforeach
         </div>
