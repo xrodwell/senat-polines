@@ -9,6 +9,8 @@ use App\Contracts\FeatureRepositoryInterface;
 use App\Contracts\MeetingRepositoryInterface;
 use App\Contracts\PostRepositoryInterface;
 use App\Contracts\RegulationRepositoryInterface;
+use App\Repositories\Api\ApiArchiveRepository;
+use App\Support\PublicNewsApi;
 use App\Support\SenatDirectory;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -34,26 +36,115 @@ class PublicController extends Controller
     /** 01 — Beranda */
     public function home(): View
     {
+        $landingNews = $this->landingNews();
+
         return view('public.home', [
             'hero' => \App\Support\HeroApi::publicRead(),
-            'posts' => $this->publishedPosts(),
+            'posts' => $landingNews ?? [],
+            'landingNewsAvailable' => $landingNews !== null,
             'upcomingMeetings' => $this->meetings->getUpcoming(),
             'committees' => $this->committees->all(),
             'features' => $this->features->all(),
-            'direktori' => SenatDirectory::stats(),
+            'landingStats' => $this->landingStats(),
         ]);
+    }
+
+    private function backendBaseUrl(): ?string
+    {
+        return PublicNewsApi::backendBaseUrl();
+    }
+
+    private function landingNews(): ?array
+    {
+        $base = $this->backendBaseUrl();
+        if ($base === null) {
+            return null;
+        }
+
+        try {
+            $response = Http::acceptJson()->timeout(3)->get($base.'/api/landing-news');
+            $items = $response->json('data');
+            if (! $response->successful() || ! is_array($items) || ! array_is_list($items) || count($items) > 6) {
+                return null;
+            }
+            $posts = [];
+            foreach ($items as $item) {
+                if (! is_array($item) || ! isset($item['id_berita'], $item['judul'], $item['isi'], $item['tanggal_publish']) || ! is_string($item['judul']) || ! is_string($item['isi']) || ! is_string($item['tanggal_publish'])) {
+                    return null;
+                }
+                $posts[] = [
+                    'slug' => \Illuminate\Support\Str::slug($item['judul']),
+                    'title' => $item['judul'],
+                    'category' => 'Warta Senat',
+                    'excerpt' => \Illuminate\Support\Str::limit(strip_tags($item['isi']), 180),
+                    'thumbnail' => is_string($item['gambar'] ?? null) ? $item['gambar'] : null,
+                ];
+            }
+            return $posts;
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    private function landingStats(): ?array
+    {
+        $base = $this->backendBaseUrl();
+        if ($base === null) {
+            return null;
+        }
+
+        try {
+            $response = Http::acceptJson()->timeout(3)->get($base.'/api/landing-stats');
+            $data = $response->json();
+            if (! $response->successful() || ! is_array($data)) {
+                return null;
+            }
+            foreach (['members', 'committees', 'published_news'] as $key) {
+                if (! isset($data[$key]) || ! is_int($data[$key]) || $data[$key] < 0) {
+                    return null;
+                }
+            }
+            return array_intersect_key($data, array_flip(['members', 'committees', 'published_news']));
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /** Ambil nama periode aktif dari Backend API, atau fallback ke konstanta direktori. */
+    private function activePeriodName(): string
+    {
+        return SenatDirectory::activePeriodName($this->backendBaseUrl());
+    }
+
+    /** @return array<string, mixed> */
+    private function directoryStats(): array
+    {
+        $stats = SenatDirectory::stats();
+        $live = $this->landingStats();
+
+        if ($live !== null) {
+            $stats['members'] = $live['members'];
+            $stats['committees'] = $live['committees'];
+        }
+
+        $stats['period'] = $this->activePeriodName();
+
+        return $stats;
     }
 
     /** 02A — Profil · Visi, Misi & Tujuan */
     public function profile(): View
     {
-        $baseUrl = config('services.backend_api.url');
+        $baseUrl = $this->backendBaseUrl();
+        $struktur = [];
 
-        try {
-            $response = Http::timeout(3)->get("{$baseUrl}/api/struktur-organisasi");
-            $struktur = $response->json()['data'] ?? [];
-        } catch (\Throwable $e) {
-            $struktur = [];
+        if ($baseUrl !== null) {
+            try {
+                $response = Http::timeout(3)->get("{$baseUrl}/api/struktur-organisasi");
+                $struktur = $response->json()['data'] ?? [];
+            } catch (\Throwable $e) {
+                $struktur = [];
+            }
         }
 
         $ketua = collect($struktur)->firstWhere('jabatan', 'Ketua');
@@ -61,7 +152,7 @@ class PublicController extends Controller
 
         return view('public.profile.vision', [
             'committees' => $this->committees->all(),
-            'direktori' => SenatDirectory::stats(),
+            'direktori' => $this->directoryStats(),
             'struktur'   => $struktur,
             'ketua'      => $ketua,
             'sekretaris' => $sekretaris,
@@ -80,6 +171,8 @@ class PublicController extends Controller
     /** 02C — Profil · Struktur Organisasi */
     public function structure(): View
     {
+        $direktori = $this->directoryStats();
+
         return view('public.profile.structure', [
             'committees' => $this->committees->all(),
             'leadership' => [
@@ -87,14 +180,16 @@ class PublicController extends Controller
                 'secretary' => SenatDirectory::secretary(),
                 'bph' => SenatDirectory::bph(),
             ],
-            'period' => SenatDirectory::PERIOD,
-            'direktori' => SenatDirectory::stats(),
+            'period' => $direktori['period'],
+            'direktori' => $direktori,
         ]);
     }
 
     /** 03 — Direktori Komisi & Anggota */
     public function directory(): View
     {
+        $direktori = $this->directoryStats();
+
         return view('public.directory', [
             'committees' => $this->committees->all(),
             'members' => SenatDirectory::members(),
@@ -103,8 +198,8 @@ class PublicController extends Controller
                 'secretary' => SenatDirectory::secretary(),
                 'bph' => SenatDirectory::bph(),
             ],
-            'period' => SenatDirectory::PERIOD,
-            'direktori' => SenatDirectory::stats(),
+            'period' => $direktori['period'],
+            'direktori' => $direktori,
         ]);
     }
 
@@ -121,62 +216,44 @@ class PublicController extends Controller
             'focus' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $baseUrl = rtrim((string)(config('services.backend_api.url') ?? env('BACKEND_API_URL', 'http://127.0.0.1:8001')), '/');
         $apiSuccess = false;
+        $apiUrl = $this->committeeMemberApiUrl('committees/members');
 
-        // 1. Kirim ke Backend API jika aktif
-        try {
-            $apiUrl = str_contains($baseUrl, '/api')
-                ? "{$baseUrl}/committees/members"
-                : "{$baseUrl}/api/committees/members";
-
-            $response = Http::timeout(4)->post($apiUrl, [
-                'nama' => $validated['nama'],
-                'nim_nip' => $validated['nim_nip'] ?? '',
-                'email' => $validated['email'] ?? '',
-                'id_komisi' => $validated['committee_code'],
-                'jabatan_komisi' => $validated['role'],
-                'organ' => $validated['organ'] ?? '',
-            ]);
-
-            if ($response->successful()) {
-                $apiSuccess = true;
+        if ($apiUrl !== null) {
+            try {
+                $response = Http::timeout(4)->post($apiUrl, [
+                    'nama' => $validated['nama'],
+                    'nim_nip' => $validated['nim_nip'] ?? '',
+                    'email' => $validated['email'] ?? '',
+                    'id_komisi' => $validated['committee_code'],
+                    'jabatan_komisi' => $validated['role'],
+                    'organ' => $validated['organ'] ?? '',
+                ]);
+                $apiSuccess = $response->successful();
+            } catch (\Throwable $e) {
+                Log::info('Simpan anggota ke Backend API gagal, melanjutkan ke local storage: '.$e->getMessage());
             }
-        } catch (\Throwable $e) {
-            Log::info('Simpan anggota ke Backend API gagal, melanjutkan ke local storage: ' . $e->getMessage());
         }
 
-        // 2. Sinkronkan ke mock storage lokal (committees.json)
-        $mockPath = storage_path('mock/committees.json');
-        if (file_exists($mockPath)) {
-            $committees = json_decode(file_get_contents($mockPath), true) ?: [];
+        $this->mutateMockCommittees(function (array &$committees) use ($validated): void {
             foreach ($committees as &$c) {
-                if ($c['code'] === $validated['committee_code']) {
-                    if ($validated['role'] === 'Ketua') {
-                        $c['lead'] = $validated['nama'];
-                    } elseif ($validated['role'] === 'Sekretaris') {
-                        $c['secretary'] = $validated['nama'];
-                    } else {
-                        if (!isset($c['members']) || !is_array($c['members'])) {
-                            $c['members'] = [];
-                        }
-                        if (!in_array($validated['nama'], $c['members'])) {
-                            $c['members'][] = $validated['nama'];
-                        }
-                    }
+                if (($c['code'] ?? '') !== $validated['committee_code']) {
+                    continue;
                 }
-                $leadCount = (!empty($c['lead']) && $c['lead'] !== 'Belum ditentukan') ? 1 : 0;
-                $secCount = (!empty($c['secretary']) && $c['secretary'] !== 'Belum ditentukan') ? 1 : 0;
-                $c['members_count'] = count($c['members'] ?? []) + $leadCount + $secCount;
+                if ($validated['role'] === 'Ketua') {
+                    $c['lead'] = $validated['nama'];
+                } elseif ($validated['role'] === 'Sekretaris') {
+                    $c['secretary'] = $validated['nama'];
+                } else {
+                    $c['members'] = array_values(array_unique([...($c['members'] ?? []), $validated['nama']]));
+                }
             }
-            unset($c);
-            file_put_contents($mockPath, json_encode($committees, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
-        }
+        });
 
         if ($request->wantsJson()) {
             return response()->json([
                 'status' => 'success',
-                'message' => 'Anggota Senat berhasil ditambahkan ke ' . $validated['committee_code'],
+                'message' => 'Anggota Senat berhasil ditambahkan ke '.$validated['committee_code'],
                 'api_synced' => $apiSuccess,
             ]);
         }
@@ -197,77 +274,49 @@ class PublicController extends Controller
             'organ' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $baseUrl = rtrim((string)(config('services.backend_api.url') ?? env('BACKEND_API_URL', 'http://127.0.0.1:8001')), '/');
         $apiSuccess = false;
+        $apiUrl = $this->committeeMemberApiUrl("committees/members/{$id}");
 
-        try {
-            $apiUrl = str_contains($baseUrl, '/api')
-                ? "{$baseUrl}/committees/members/{$id}"
-                : "{$baseUrl}/api/committees/members/{$id}";
-
-            $response = Http::timeout(4)->put($apiUrl, [
-                'nama' => $validated['nama'],
-                'nama_lama' => $validated['nama_lama'] ?? null,
-                'nim_nip' => $validated['nim_nip'] ?? '',
-                'email' => $validated['email'] ?? '',
-                'id_komisi' => $validated['committee_code'],
-                'jabatan_komisi' => $validated['role'],
-            ]);
-
-            if ($response->successful()) {
-                $apiSuccess = true;
+        if ($apiUrl !== null) {
+            try {
+                $response = Http::timeout(4)->put($apiUrl, [
+                    'nama' => $validated['nama'],
+                    'nama_lama' => $validated['nama_lama'] ?? null,
+                    'nim_nip' => $validated['nim_nip'] ?? '',
+                    'email' => $validated['email'] ?? '',
+                    'id_komisi' => $validated['committee_code'],
+                    'jabatan_komisi' => $validated['role'],
+                ]);
+                $apiSuccess = $response->successful();
+            } catch (\Throwable $e) {
+                Log::info('Update anggota ke Backend API gagal, melanjutkan ke local storage: '.$e->getMessage());
             }
-        } catch (\Throwable $e) {
-            Log::info('Update anggota ke Backend API gagal, melanjutkan ke local storage: ' . $e->getMessage());
         }
 
-        // Update local mock
-        $mockPath = storage_path('mock/committees.json');
-        if (file_exists($mockPath)) {
-            $committees = json_decode(file_get_contents($mockPath), true) ?: [];
-            $targetOldName = $validated['nama_lama'] ?? $validated['nama'];
-            $newCode = $validated['committee_code'];
-            $newRole = $validated['role'];
-            $newName = $validated['nama'];
-
-            // Hapus nama lama dari posisi sebelumnya di semua komisi agar tidak duplikat
+        $targetOldName = $validated['nama_lama'] ?? $validated['nama'];
+        $this->mutateMockCommittees(function (array &$committees) use ($validated, $targetOldName): void {
             foreach ($committees as &$c) {
-                if ($c['lead'] === $targetOldName) {
+                if (($c['lead'] ?? '') === $targetOldName) {
                     $c['lead'] = 'Belum ditentukan';
                 }
-                if ($c['secretary'] === $targetOldName) {
+                if (($c['secretary'] ?? '') === $targetOldName) {
                     $c['secretary'] = 'Belum ditentukan';
                 }
                 if (isset($c['members']) && is_array($c['members'])) {
-                    $c['members'] = array_values(array_filter($c['members'], fn($m) => $m !== $targetOldName));
+                    $c['members'] = array_values(array_filter($c['members'], fn ($m) => $m !== $targetOldName));
                 }
-            }
-            unset($c);
 
-            // Masukkan data baru ke komisi tujuan sesuai perannya
-            foreach ($committees as &$c) {
-                if ($c['code'] === $newCode) {
-                    if ($newRole === 'Ketua') {
-                        $c['lead'] = $newName;
-                    } elseif ($newRole === 'Sekretaris') {
-                        $c['secretary'] = $newName;
+                if (($c['code'] ?? '') === $validated['committee_code']) {
+                    if ($validated['role'] === 'Ketua') {
+                        $c['lead'] = $validated['nama'];
+                    } elseif ($validated['role'] === 'Sekretaris') {
+                        $c['secretary'] = $validated['nama'];
                     } else {
-                        if (!isset($c['members']) || !is_array($c['members'])) {
-                            $c['members'] = [];
-                        }
-                        if (!in_array($newName, $c['members'])) {
-                            $c['members'][] = $newName;
-                        }
+                        $c['members'] = array_values(array_unique([...($c['members'] ?? []), $validated['nama']]));
                     }
                 }
-                $leadCount = (!empty($c['lead']) && $c['lead'] !== 'Belum ditentukan') ? 1 : 0;
-                $secCount = (!empty($c['secretary']) && $c['secretary'] !== 'Belum ditentukan') ? 1 : 0;
-                $c['members_count'] = count($c['members'] ?? []) + $leadCount + $secCount;
             }
-            unset($c);
-
-            file_put_contents($mockPath, json_encode($committees, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
-        }
+        });
 
         if ($request->wantsJson()) {
             return response()->json([
@@ -286,47 +335,38 @@ class PublicController extends Controller
         $name = $request->input('nama');
         $committeeCode = $request->input('committee_code');
 
-        $baseUrl = rtrim((string)(config('services.backend_api.url') ?? env('BACKEND_API_URL', 'http://127.0.0.1:8001')), '/');
         $apiSuccess = false;
+        $apiUrl = $this->committeeMemberApiUrl("committees/members/{$id}");
 
-        try {
-            $apiUrl = str_contains($baseUrl, '/api')
-                ? "{$baseUrl}/committees/members/{$id}"
-                : "{$baseUrl}/api/committees/members/{$id}";
-
-            $response = Http::timeout(4)->delete($apiUrl, [
-                'nama' => $name,
-                'committee_code' => $committeeCode,
-            ]);
-            if ($response->successful()) {
-                $apiSuccess = true;
+        if ($apiUrl !== null) {
+            try {
+                $response = Http::timeout(4)->delete($apiUrl, [
+                    'nama' => $name,
+                    'committee_code' => $committeeCode,
+                ]);
+                $apiSuccess = $response->successful();
+            } catch (\Throwable $e) {
+                Log::info('Hapus anggota ke Backend API gagal, melanjutkan ke local storage: '.$e->getMessage());
             }
-        } catch (\Throwable $e) {
-            Log::info('Hapus anggota ke Backend API gagal, melanjutkan ke local storage: ' . $e->getMessage());
         }
 
-        // Hapus dari mock storage lokal
-        $mockPath = storage_path('mock/committees.json');
-        if (file_exists($mockPath) && $name) {
-            $committees = json_decode(file_get_contents($mockPath), true) ?: [];
-            foreach ($committees as &$c) {
-                if (empty($committeeCode) || $c['code'] === $committeeCode) {
-                    if (isset($c['members']) && is_array($c['members'])) {
-                        $c['members'] = array_values(array_filter($c['members'], fn($m) => $m !== $name));
+        if ($name) {
+            $this->mutateMockCommittees(function (array &$committees) use ($name, $committeeCode): void {
+                foreach ($committees as &$c) {
+                    if (! empty($committeeCode) && ($c['code'] ?? '') !== $committeeCode) {
+                        continue;
                     }
-                    if ($c['lead'] === $name) {
+                    if (isset($c['members']) && is_array($c['members'])) {
+                        $c['members'] = array_values(array_filter($c['members'], fn ($m) => $m !== $name));
+                    }
+                    if (($c['lead'] ?? '') === $name) {
                         $c['lead'] = 'Belum ditentukan';
                     }
-                    if ($c['secretary'] === $name) {
+                    if (($c['secretary'] ?? '') === $name) {
                         $c['secretary'] = 'Belum ditentukan';
                     }
                 }
-                $leadCount = (!empty($c['lead']) && $c['lead'] !== 'Belum ditentukan') ? 1 : 0;
-                $secCount = (!empty($c['secretary']) && $c['secretary'] !== 'Belum ditentukan') ? 1 : 0;
-                $c['members_count'] = count($c['members'] ?? []) + $leadCount + $secCount;
-            }
-            unset($c);
-            file_put_contents($mockPath, json_encode($committees, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+            });
         }
 
         if ($request->wantsJson()) {
@@ -338,6 +378,34 @@ class PublicController extends Controller
         }
 
         return redirect()->route('public.directory')->with('success', 'Anggota Senat berhasil dihapus!');
+    }
+
+    private function committeeMemberApiUrl(string $path): ?string
+    {
+        $base = $this->backendBaseUrl();
+
+        return $base !== null ? "{$base}/api/".ltrim($path, '/') : null;
+    }
+
+    /** Terapkan mutasi aman pada cache mock komisi lokal dan hitung ulang total anggota. */
+    private function mutateMockCommittees(callable $mutator): void
+    {
+        $mockPath = storage_path('mock/committees.json');
+        if (! file_exists($mockPath)) {
+            return;
+        }
+
+        $committees = json_decode((string) file_get_contents($mockPath), true) ?: [];
+        $mutator($committees);
+
+        foreach ($committees as &$c) {
+            $leadCount = (! empty($c['lead']) && $c['lead'] !== 'Belum ditentukan') ? 1 : 0;
+            $secCount = (! empty($c['secretary']) && $c['secretary'] !== 'Belum ditentukan') ? 1 : 0;
+            $c['members_count'] = count($c['members'] ?? []) + $leadCount + $secCount;
+        }
+        unset($c);
+
+        file_put_contents($mockPath, json_encode($committees, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
     }
 
     /** 04 — Detail Anggota */
@@ -361,7 +429,7 @@ class PublicController extends Controller
             'member' => $member,
             'committee' => $committee,
             'peers' => $peers,
-            'period' => SenatDirectory::PERIOD,
+            'period' => $this->activePeriodName(),
         ]);
     }
 
@@ -376,26 +444,40 @@ class PublicController extends Controller
     /** 05B — Produk Hukum · Keputusan Senat */
     public function decrees(): View
     {
-        $all = $this->regulations->all();
-        $filtered = array_values(array_filter($all, fn ($item) => str_contains($item['category'] ?? '', 'SK')
-            || str_contains($item['category'] ?? '', 'Keputusan')));
-
         return view('public.regulations-decrees', [
-            'regulations' => $filtered ?: $all,
+            'regulations' => $this->filterRegulationsByKeywords(['sk', 'keputusan', 'ketetapan']),
         ]);
     }
 
     /** 05C — Produk Hukum · Standar & Pedoman Akademik */
     public function standards(): View
     {
-        $standards = array_values(array_filter(
-            $this->regulations->all(),
-            fn ($item) => ! str_contains($item['category'] ?? '', 'SK')
-        ));
-
         return view('public.regulations-standards', [
-            'standards' => $standards ?: $this->regulations->all(),
+            'standards' => $this->filterRegulationsByKeywords(['standar', 'pedoman', 'sop', 'manual']),
         ]);
+    }
+
+    /**
+     * Saring daftar regulasi berdasarkan kata kunci kategori secara ketat tanpa fallback ke semua jenis.
+     *
+     * @param  list<string>  $keywords
+     * @return array<int, array<string, mixed>>
+     */
+    private function filterRegulationsByKeywords(array $keywords): array
+    {
+        return array_values(array_filter(
+            $this->regulations->all(),
+            static function (array $item) use ($keywords): bool {
+                $category = mb_strtolower(trim((string) ($item['category'] ?? '')));
+                foreach ($keywords as $keyword) {
+                    if (str_contains($category, $keyword)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+        ));
     }
 
     /** 06 — Kanal Aspirasi */
@@ -612,55 +694,53 @@ Pengirim: {$validated['name']} ({$validated['email']}) - Jurusan: " . ($validate
     public function archivesReports(): View
     {
         $archives = $this->archives->all();
-        $reports = array_values(array_filter($archives, fn ($item) => str_contains($item['category'] ?? '', 'Laporan')));
+        $reports = array_values(array_filter(
+            $archives,
+            fn ($item) => ApiArchiveRepository::isReportCategory((string) ($item['category'] ?? ''))
+        ));
 
         return view('public.archives-reports', [
-            'archives' => $reports ?: $archives,
+            'archives' => $reports,
         ]);
     }
 
     /** 14 — Kanal Berita & Warta */
-    public function news(): View
+    public function news(Request $request): View
     {
+        $result = PublicNewsApi::fetchPage(
+            page: max(1, $request->integer('page', 1)),
+            perPage: max(1, $request->integer('per_page', 12)),
+            search: (string) ($request->query('q') ?? $request->query('search') ?? ''),
+        );
+
         return view('public.news', [
-            'posts' => $this->publishedPosts(),
+            'posts' => $result['posts'] ?? [],
+            'pagination' => $result['pagination'] ?? [
+                'total' => 0,
+                'current_page' => 1,
+                'last_page' => 1,
+                'per_page' => 12,
+                'from' => 0,
+                'to' => 0,
+            ],
+            'newsAvailable' => $result !== null,
         ]);
     }
 
     /** 14B — Detail Warta */
     public function newsShow(string $slug): View
     {
-        $post = collect($this->posts->all())->firstWhere('slug', $slug);
+        [$post, $isOutage] = PublicNewsApi::fetchDetail($slug);
 
-        abort_if($post === null, 404);
+        if ($isOutage) {
+            abort(503, 'Warta sementara tidak tersedia.');
+        }
 
-        $related = collect($this->posts->all())
-            ->reject(fn ($item) => $item['slug'] === $slug)
-            ->take(3)
-            ->values()
-            ->all();
+        abort_if($post === null, 404, 'Berita tidak ditemukan.');
 
         return view('public.news-show', [
             'post' => $post,
-            'related' => $related,
+            'related' => PublicNewsApi::fetchRelated($slug),
         ]);
-    }
-
-    private function publishedPosts(): array
-    {
-        $published = array_values(array_filter(
-            $this->posts->all(),
-            fn ($post) => ($post['status'] ?? 'Terpublikasi') === 'Terpublikasi'
-        ));
-
-        usort($published, function ($a, $b): int {
-            $dateOrder = strcmp(
-                $b['published_at'] ?? $b['date'] ?? '',
-                $a['published_at'] ?? $a['date'] ?? ''
-            );
-            return $dateOrder !== 0 ? $dateOrder : ((int)($b['id'] ?? 0) <=> (int)($a['id'] ?? 0));
-        });
-
-        return $published;
     }
 }

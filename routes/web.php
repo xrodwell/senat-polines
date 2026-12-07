@@ -88,7 +88,9 @@ Route::prefix('portal')->group(function (): void {
     Route::middleware('portal.auth')->group(function (): void {
         // 12 — Anggota Senat
         Route::get('/dashboard', [PortalController::class, 'dashboard'])->name('portal.dashboard');
-        Route::post('/berita/tulis', [PortalController::class, 'storePost'])->name('portal.news.store');
+        Route::post('/berita/tulis', [PortalController::class, 'storePost'])
+            ->middleware('portal.role:admin')
+            ->name('portal.news.store');
         Route::get('/agenda', [PortalController::class, 'agenda'])->name('portal.agenda');
         Route::get('/agenda/{rapat}/presensi', [PortalController::class, 'agendaPresensi'])->name('portal.agenda.presensi');
         Route::post('/agenda/{rapat}/izin', [PortalController::class, 'submitIzin'])->name('portal.agenda.izin');
