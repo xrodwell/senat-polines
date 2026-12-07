@@ -3,6 +3,7 @@
 namespace App\Repositories\Api;
 
 use App\Contracts\RapatWorkspaceRepositoryInterface;
+use App\Support\PublicNewsApi;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -16,7 +17,12 @@ class ApiRapatWorkspaceRepository implements RapatWorkspaceRepositoryInterface
 {
     private function base(): string
     {
-        return rtrim(env('SENAT_BACKEND_API_URL', env('BACKEND_API_URL', 'http://127.0.0.1:8001/api')), '/');
+        $base = PublicNewsApi::backendBaseUrl();
+        if ($base !== null) {
+            return $base . '/api';
+        }
+
+        return rtrim((string) config('services.backend_api.url', 'http://127.0.0.1:8001/api'), '/');
     }
 
     private function http()

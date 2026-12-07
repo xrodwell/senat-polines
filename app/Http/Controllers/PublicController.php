@@ -113,26 +113,7 @@ class PublicController extends Controller
     /** Ambil nama periode aktif dari Backend API, atau fallback ke konstanta direktori. */
     private function activePeriodName(): string
     {
-        $base = $this->backendBaseUrl();
-        if ($base === null) {
-            return SenatDirectory::PERIOD;
-        }
-
-        try {
-            $response = Http::acceptJson()->timeout(3)->get($base.'/api/periode-senat', ['all' => 'true']);
-            $items = $response->json('data');
-            if ($response->successful() && is_array($items)) {
-                $active = collect($items)->first(fn ($item) => is_array($item) && ! empty($item['is_active']));
-                $selected = is_array($active) ? $active : ($items[0] ?? null);
-                if (is_array($selected) && is_string($selected['nama_periode'] ?? null) && trim($selected['nama_periode']) !== '') {
-                    return trim($selected['nama_periode']);
-                }
-            }
-        } catch (\Throwable $e) {
-            // Fallback ke periode default direktori saat backend tidak dapat dihubungi
-        }
-
-        return SenatDirectory::PERIOD;
+        return SenatDirectory::activePeriodName($this->backendBaseUrl());
     }
 
     /** @return array<string, mixed> */

@@ -29,13 +29,17 @@ class ApiVotingRepository implements VotingRepositoryInterface
         $configured = config('services.voting.url');
 
         if (is_string($configured) && trim($configured) !== '') {
-            return rtrim(trim($configured), '/');
+            $normalized = rtrim(trim($configured), '/');
+
+            return str_ends_with($normalized, '/api') ? $normalized : $normalized . '/api';
         }
 
         $backend = config('services.backend_api.url') ?: config('services.backend.url');
 
         if (is_string($backend) && trim($backend) !== '') {
-            return rtrim(trim($backend), '/') . '/api';
+            $normalized = rtrim(trim($backend), '/');
+
+            return str_ends_with($normalized, '/api') ? $normalized : $normalized . '/api';
         }
 
         return 'http://127.0.0.1:8001/api';

@@ -203,4 +203,22 @@ class VotingPortalFlowTest extends TestCase
         $this->get('/portal/e-voting')->assertOk();
         Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/api/me'));
     }
+
+    public function test_backend_url_with_api_suffix_does_not_double_append_api_for_voting(): void
+    {
+        $this->loginSession();
+        config(['services.backend_api.url' => 'http://127.0.0.1:8001/api', 'services.voting.url' => null]);
+
+        Http::fake([
+            'http://127.0.0.1:8001/api/voting*' => Http::response(['data' => []]),
+            '*' => Http::response([], 404),
+        ]);
+
+        $this->get('/portal/e-voting')
+            ->assertOk()
+            ->assertDontSee('Backend voting tidak terjangkau', false);
+
+        Http::assertSent(fn ($r) => $r->url() === 'http://127.0.0.1:8001/api/voting?all=1');
+        Http::assertNotSent(fn ($r) => str_contains($r->url(), '/api/api/'));
+    }
 }
