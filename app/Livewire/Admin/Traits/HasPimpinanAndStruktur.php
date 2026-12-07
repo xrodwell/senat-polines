@@ -50,7 +50,7 @@ trait HasPimpinanAndStruktur
     {
         try {
             $base = $this->getBackendUrl();
-            $response = Http::timeout(2)->get("{$base}/user");
+            $response = Http::timeout(4)->get("{$base}/user", ['all' => 1]);
             if ($response->successful()) {
                 $users = $response->json()['data'] ?? $response->json() ?? [];
                 foreach ($users as $user) {

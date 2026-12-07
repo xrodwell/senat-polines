@@ -38,6 +38,7 @@ trait HasMeetingManagement
         $this->selectedMeetingId = $meetingId;
         $repo = app(MeetingRepositoryInterface::class);
         $this->loadLiveAttendanceData($repo, true);
+        $this->dispatch('qr-updated', token: $this->qrToken);
         $this->flashMessage = "Berhasil memuat data agenda: " . ($this->liveMeeting['title'] ?? $this->liveMeeting['nama_agenda'] ?? 'Sidang Terpilih');
     }
 
@@ -94,7 +95,7 @@ trait HasMeetingManagement
     {
         $base = $this->getBackendUrl();
         try {
-            $res = Http::timeout(2)->get("{$base}/user");
+            $res = Http::timeout(4)->get("{$base}/user", ['all' => 1]);
             if ($res->successful()) {
                 $payload = $res->json('data') ?? $res->json();
                 $items = isset($payload['data']) && is_array($payload['data']) ? $payload['data'] : $payload;
@@ -147,11 +148,11 @@ trait HasMeetingManagement
         }
 
         $base = $this->getBackendUrl();
-        $newId = rand(100, 999);
+        $newId = null;
 
         try {
             $payload = [
-                'id_user' => 1,
+                'id_user' => (int) (auth()->id() ?: session('auth_user_id', 1)),
                 'id_jenis_rapat' => str_contains($this->newMeetingType, 'Komisi') ? 2 : 1,
                 'nama_agenda' => $this->newMeetingTitle,
                 'tanggal' => $this->newMeetingDate ?: date('Y-m-d', strtotime('+3 days')),
@@ -161,12 +162,35 @@ trait HasMeetingManagement
                 'invited_user_ids' => $this->selectedLecturerIds,
             ];
 
-            $res = Http::timeout(3)->post("{$base}/rapat", $payload);
-            if ($res->successful()) {
-                $responseData = $res->json('data') ?? [];
-                $newId = $responseData['id_rapat'] ?? $newId;
+            $req = Http::acceptJson()->timeout(5);
+            if ($token = session('auth_token')) {
+                $req = $req->withToken($token);
             }
-        } catch (\Throwable $e) {}
+            $res = $req->post("{$base}/rapat", $payload);
+
+            if ($res->status() === 401 || $res->status() === 403) {
+                $this->flashMessage = 'Peringatan: Sesi login Anda telah berakhir atau tidak valid di Backend (HTTP ' . $res->status() . '). Silakan klik Logout lalu Login kembali sebagai Admin.';
+                return;
+            }
+
+            if (!$res->successful()) {
+                $errMsg = $res->json('message') ?: ('HTTP ' . $res->status());
+                $this->flashMessage = 'Peringatan: Gagal menyimpan sidang ke Backend (' . $errMsg . ').';
+                return;
+            }
+
+            ApiMeetingRepository::clearCache();
+            $responseData = $res->json('data') ?? [];
+            $newId = $responseData['id_rapat'] ?? null;
+        } catch (\Throwable $e) {
+            $this->flashMessage = 'Peringatan: Gagal terhubung ke Backend API (' . $e->getMessage() . ').';
+            return;
+        }
+
+        if (!$newId) {
+            $this->flashMessage = 'Peringatan: Backend tidak mengembalikan ID rapat yang valid.';
+            return;
+        }
 
         $newMeetingItem = [
             'id' => $newId,
@@ -176,8 +200,8 @@ trait HasMeetingManagement
             'time' => $this->newMeetingTime,
             'room' => $this->newMeetingRoom,
             'status' => 'Terjadwal',
-            'session_code' => 'PLN-' . rand(100, 999),
-            'qr_token' => 'token-qr-' . uniqid(),
+            'session_code' => $responseData['kode_sesi'] ?? ('PLN-' . str_pad((string) $newId, 3, '0', STR_PAD_LEFT)),
+            'qr_token' => $responseData['token_qr'] ?? ('token-qr-' . uniqid()),
             'total_invited' => count($this->selectedLecturerIds),
             'present_count' => 0,
             'is_presensi_open' => false,
