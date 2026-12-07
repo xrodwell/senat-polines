@@ -92,17 +92,23 @@
     {{-- Panel Utama Scanner & Presensi --}}
     <section class="rounded-[14px] border border-senat-line bg-white p-5 shadow-[0_3px_12px_rgba(13,26,41,0.07)]">
         {{-- Banner sukses jika sudah hadir --}}
-        <div x-show="attendanceStatus === 'hadir'" x-cloak class="rounded-xl bg-emerald-50 border border-emerald-200 p-6 text-center">
+        <div x-show="attendanceStatus === 'hadir'"
+             @if ($initialStatus !== 'hadir') x-cloak @endif
+             style="{{ $initialStatus === 'hadir' ? '' : 'display: none;' }}"
+             class="rounded-xl bg-emerald-50 border border-emerald-200 p-6 text-center">
             <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 text-xl font-bold mb-3">✓</div>
             <h2 class="text-base font-bold text-emerald-900">Presensi Berhasil Tercatat</h2>
             <p class="text-xs text-emerald-700 mt-1">
                 Tercatat atas nama <strong class="font-semibold">{{ $currentMember['name'] ?? 'Anggota Senat' }}</strong>
-                <span x-show="waktuHadir">pada pukul <span class="font-mono font-bold" x-text="waktuHadir"></span> WIB</span>.
+                <span x-show="waktuHadir" @if (empty($initialWaktu)) x-cloak @endif>pada pukul <span class="font-mono font-bold" x-text="waktuHadir">{{ $initialWaktu }}</span> WIB</span>.
             </p>
             <p class="text-[11px] text-emerald-600 mt-1">Status kehadiran Anda telah tersinkronkan ke monitor kuorum Sekretariat Senat.</p>
         </div>
 
-        <div x-show="attendanceStatus !== 'hadir'" class="grid grid-cols-1 gap-6 lg:grid-cols-[400px_1fr] lg:items-stretch">
+        <div x-show="attendanceStatus !== 'hadir'"
+             @if ($initialStatus === 'hadir') x-cloak @endif
+             style="{{ $initialStatus === 'hadir' ? 'display: none;' : '' }}"
+             class="grid grid-cols-1 gap-6 lg:grid-cols-[400px_1fr] lg:items-stretch">
             {{-- Camera Scanner Container --}}
             <div>
                 <div class="relative h-full flex flex-col overflow-hidden rounded-[12px] bg-[#0d1b2d] border border-slate-700 shadow-md">
