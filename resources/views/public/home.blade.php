@@ -24,7 +24,7 @@
     {{-- Latar foto gedung dengan gradasi biru tua & biru Polines yang proporsional --}}
     <div class="absolute inset-0 z-0 select-none overflow-hidden">
         <img src="{{ $hero['background_image'] }}" alt="Gedung Kuliah Terpadu Polines"
-             class="h-full w-full object-cover object-[80%_10%] lg:object-[82%_15%]" loading="eager">
+             class="h-full w-full object-cover object-[50%_6%]" loading="eager">
         <div class="absolute inset-0 bg-gradient-to-r from-senat-primary via-senat-primary/85 to-senat-hero/35"></div>
         <div class="absolute inset-0 bg-gradient-to-t from-senat-primary/95 via-transparent to-transparent"></div>
     </div>
