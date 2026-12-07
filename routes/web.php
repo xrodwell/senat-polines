@@ -141,3 +141,6 @@ Route::get('/admin', \App\Livewire\AdminPreview::class)
 Route::post('/api/chatbot/send', [\App\Http\Controllers\ChatbotController::class, 'send'])
     ->middleware('throttle:20,1')
     ->name('api.chatbot.send');
+
+// Halaman 404 (Page Not Found) agar tetap melalui middleware web (header/session aktif)
+Route::fallback(fn () => response()->view('errors.404', [], 404));
