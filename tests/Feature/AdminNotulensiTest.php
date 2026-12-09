@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Livewire\AdminPreview;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -148,5 +150,77 @@ class AdminNotulensiTest extends TestCase
             ->assertSee('Dipertimbangkan')
             ->assertSee('Dikembalikan')
             ->assertDontSee('Risalah Disahkan');
+    }
+
+    public function test_notulensi_form_shows_file_upload_without_manual_textarea(): void
+    {
+        Livewire::withQueryParams(['tab' => 'Risalah & Notulensi Sidang'])
+            ->test(AdminPreview::class)
+            ->call('openNotulensiForm')
+            ->assertSet('isFormOpen', true)
+            ->assertSee('Berkas Dokumen Notulensi')
+            ->assertSee('Klik untuk memilih berkas notulensi dari File Manager')
+            ->assertDontSee('Hasil Transkripsi Otomatis');
+    }
+
+    public function test_can_save_notulensi_with_uploaded_file_without_manual_typing(): void
+    {
+        Storage::fake('public');
+
+        $capturedPayload = null;
+        Http::fake(function ($request) use (&$capturedPayload) {
+            if ($request->method() === 'POST' && str_ends_with($request->url(), '/notulensi')) {
+                $capturedPayload = $request->data();
+
+                return Http::response([
+                    'id_notulensi' => 101,
+                    'id_rapat' => 1,
+                    'id_user' => 1,
+                    'isi_notulensi' => $capturedPayload['isi_notulensi'] ?? '',
+                    'file_risalah' => $capturedPayload['file_risalah'] ?? '',
+                    'status' => 'dipertimbangkan',
+                ], 201);
+            }
+
+            if (str_contains($request->url(), '/notulensi?all=1')) {
+                return Http::response([
+                    [
+                        'id_notulensi' => 101,
+                        'id_rapat' => 1,
+                        'id_user' => 1,
+                        'isi_notulensi' => $capturedPayload['isi_notulensi'] ?? '',
+                        'file_risalah' => $capturedPayload['file_risalah'] ?? '',
+                        'status' => 'dipertimbangkan',
+                        'rapat' => ['nama_agenda' => 'Sidang Pleno Upload', 'tempat' => 'Ruang Senat'],
+                        'user' => ['nama' => 'Administrator Senat'],
+                    ],
+                ], 200);
+            }
+
+            return Http::response([], 200);
+        });
+
+        $file = UploadedFile::fake()->create('risalah-sidang-desember.pdf', 128, 'application/pdf');
+
+        Livewire::withQueryParams(['tab' => 'Risalah & Notulensi Sidang'])
+            ->test(AdminPreview::class)
+            ->call('openNotulensiForm')
+            ->set('notulensiRapatId', 1)
+            ->set('notulensiUserId', 1)
+            ->set('notulensiUpload', $file)
+            ->assertSet('notulensiUploadName', 'risalah-sidang-desember.pdf')
+            ->call('saveNotulensi')
+            ->assertSet('isFormOpen', false)
+            ->assertSee('Berhasil! Notulensi &amp; Risalah sidang baru sukses disimpan', false);
+
+        $this->assertNotNull($capturedPayload);
+        $this->assertStringStartsWith('/notulensi-files/notulensi-', $capturedPayload['file_risalah']);
+        $this->assertStringEndsWith('.pdf', $capturedPayload['file_risalah']);
+        $this->assertSame('Dokumen risalah sidang terlampir: risalah-sidang-desember.pdf.', $capturedPayload['isi_notulensi']);
+
+        $storedRelativePath = 'notulensi/' . basename($capturedPayload['file_risalah']);
+        Storage::disk('public')->assertExists($storedRelativePath);
+
+        $this->get($capturedPayload['file_risalah'])->assertOk();
     }
 }

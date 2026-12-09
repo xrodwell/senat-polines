@@ -294,18 +294,88 @@
                                     </div>
                                 </div>
 
-                                <div>
-                                    <label class="block text-[12.5px] font-semibold text-senat-ink">Nama Berkas / Link Lampiran Risalah</label>
-                                    <input type="text" wire:model="notulensiFile" placeholder="Contoh: risalah-sidang-pleno-okt2026.pdf atau link Google Drive dokumen"
-                                           class="mt-1.5 w-full rounded-[10px] border border-senat-border bg-white px-3.5 py-2 text-[13px] text-senat-ink placeholder:text-senat-muted focus:border-senat-link focus:outline-none focus:ring-1 focus:ring-senat-link" />
-                                </div>
+                                @php
+                                    $uploadedDisplayName = $notulensiUpload
+                                        ? ($notulensiUploadName ?: $notulensiUpload->getClientOriginalName())
+                                        : (! empty($notulensiFile) ? basename(parse_url($notulensiFile, PHP_URL_PATH) ?: $notulensiFile) : '');
+                                    $isDownloadableExisting = ! empty($notulensiFile)
+                                        && (str_starts_with($notulensiFile, '/') || str_starts_with($notulensiFile, 'http://') || str_starts_with($notulensiFile, 'https://'));
+                                @endphp
 
                                 <div>
-                                    <label class="block text-[12.5px] font-semibold text-senat-ink">Jalannya Pembahasan &amp; Keputusan Sidang <span class="text-rose-500">*</span></label>
-                                    <textarea rows="7" wire:model="notulensiIsi" required
-                                              placeholder="Catat rangkuman pembukaan sidang, dinamika musyawarah pleno, poin tanggapan komisi, rumusan keputusan akhir, serta rencana tindak lanjut..."
-                                              class="mt-1.5 w-full rounded-[10px] border border-senat-border bg-white p-3.5 text-[13px] leading-relaxed text-senat-ink placeholder:text-senat-muted focus:border-senat-link focus:outline-none focus:ring-1 focus:ring-senat-link"></textarea>
+                                    <div class="flex flex-wrap items-center justify-between gap-2">
+                                        <div>
+                                            <label class="block text-[12.5px] font-semibold text-senat-ink">
+                                                Berkas Dokumen Notulensi <span class="text-rose-500">*</span>
+                                            </label>
+                                            <p class="text-[11.5px] text-senat-muted">
+                                                Unggah file risalah langsung dari komputer (PDF, Word, Excel, PowerPoint, ODT, atau TXT · maks. 15 MB).
+                                            </p>
+                                        </div>
+                                        @if ($uploadedDisplayName !== '')
+                                            <div class="flex items-center gap-2">
+                                                <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-senat-border bg-white px-3 py-1.5 text-[12px] font-medium text-senat-ink transition hover:bg-slate-50">
+                                                    <span>Ganti Berkas</span>
+                                                    <input type="file" wire:model="notulensiUpload" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.odt" class="sr-only" />
+                                                </label>
+                                                <button type="button" wire:click="removeNotulensiFile"
+                                                        class="inline-flex items-center rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-[12px] font-medium text-rose-600 transition hover:bg-rose-100">
+                                                    Hapus
+                                                </button>
+                                            </div>
+                                        @endif
+                                    </div>
+
+                                    @if ($uploadedDisplayName === '')
+                                        <label class="mt-2.5 flex cursor-pointer flex-col items-center justify-center rounded-[12px] border-2 border-dashed border-senat-border bg-slate-50/60 px-6 py-7 text-center transition hover:border-senat-link hover:bg-senat-link/5">
+                                            <x-senat.icon name="file-text" class="h-8 w-8 text-senat-link" />
+                                            <span class="mt-2 text-[13px] font-semibold text-senat-ink">
+                                                Klik untuk memilih berkas notulensi dari File Manager
+                                            </span>
+                                            <span class="mt-1 text-[11.5px] text-senat-muted">
+                                                Mendukung .pdf, .doc, .docx, .xls, .xlsx, .ppt, .pptx, .odt, .txt
+                                            </span>
+                                            <input type="file" wire:model="notulensiUpload" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.odt" class="sr-only" />
+                                        </label>
+                                    @else
+                                        <div class="mt-2.5 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-senat-link/30 bg-senat-link/5 px-4 py-3.5">
+                                            <div class="flex min-w-0 items-center gap-3">
+                                                <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white text-senat-link shadow-sm">
+                                                    <x-senat.icon name="file-text" class="h-5 w-5" />
+                                                </div>
+                                                <div class="min-w-0">
+                                                    <p class="truncate text-[13px] font-semibold text-senat-ink">{{ $uploadedDisplayName }}</p>
+                                                    <p class="text-[11.5px] text-senat-muted">
+                                                        @if ($notulensiUpload)
+                                                            Siap disimpan · {{ number_format($notulensiUpload->getSize() / 1024, 1) }} KB
+                                                        @else
+                                                            Berkas risalah tersimpan
+                                                        @endif
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            @if ($isDownloadableExisting && ! $notulensiUpload)
+                                                <a href="{{ $notulensiFile }}" target="_blank" rel="noopener"
+                                                   class="inline-flex h-8 items-center justify-center rounded-lg border border-senat-link bg-white px-3 text-[12px] font-medium text-senat-link hover:bg-senat-link hover:text-white">
+                                                    Lihat Berkas
+                                                </a>
+                                            @endif
+                                        </div>
+                                    @endif
+
+                                    <div wire:loading wire:target="notulensiUpload" class="mt-2 text-[12px] font-medium text-senat-link">
+                                        Mengunggah berkas notulensi...
+                                    </div>
                                 </div>
+
+                                @if ($notulensiFromAi)
+                                    <div>
+                                        <label class="block text-[12.5px] font-semibold text-senat-ink">Hasil Transkripsi Otomatis (Opsional untuk Disunting)</label>
+                                        <textarea rows="6" wire:model="notulensiIsi"
+                                                  placeholder="Hasil transkripsi otomatis dari rekaman sidang..."
+                                                  class="mt-1.5 w-full rounded-[10px] border border-senat-border bg-white p-3.5 text-[13px] leading-relaxed text-senat-ink placeholder:text-senat-muted focus:border-senat-link focus:outline-none focus:ring-1 focus:ring-senat-link"></textarea>
+                                    </div>
+                                @endif
 
                                 <div class="flex items-center justify-end gap-3 pt-2">
                                     <button type="button" wire:click="closeNotulensiForm"
@@ -428,9 +498,21 @@
                                 <div class="mt-3.5 flex flex-wrap items-center justify-between gap-3 border-t border-senat-sidebarLine/60 pt-3">
                                     <div class="flex items-center gap-2">
                                         @if (!empty($item['file_risalah']))
-                                            <span class="inline-flex items-center rounded-md bg-senat-link/10 px-2.5 py-1 text-[11.5px] font-medium text-senat-link">
-                                                {{ $item['file_risalah'] }}
-                                            </span>
+                                            @php
+                                                $risalahUrl = $item['file_risalah'];
+                                                $isLink = str_starts_with($risalahUrl, '/') || str_starts_with($risalahUrl, 'http://') || str_starts_with($risalahUrl, 'https://');
+                                                $risalahLabel = $isLink ? basename(parse_url($risalahUrl, PHP_URL_PATH) ?: $risalahUrl) : $risalahUrl;
+                                            @endphp
+                                            @if ($isLink)
+                                                <a href="{{ $risalahUrl }}" target="_blank" rel="noopener"
+                                                   class="inline-flex items-center gap-1.5 rounded-md bg-senat-link/10 px-2.5 py-1 text-[11.5px] font-medium text-senat-link hover:bg-senat-link hover:text-white">
+                                                    <span>{{ $risalahLabel }}</span>
+                                                </a>
+                                            @else
+                                                <span class="inline-flex items-center rounded-md bg-senat-link/10 px-2.5 py-1 text-[11.5px] font-medium text-senat-link">
+                                                    {{ $risalahLabel }}
+                                                </span>
+                                            @endif
                                         @else
                                             <span class="text-[11.5px] text-senat-muted italic">Tidak ada berkas lampiran</span>
                                         @endif
@@ -514,14 +596,26 @@
                                         </div>
 
                                         @if (!empty($viewItem['file_risalah']))
-                                            <div class="flex items-center justify-between rounded-xl border border-senat-link/20 bg-senat-link/5 p-3.5">
-                                                <div>
-                                                    <span class="text-[12.5px] font-bold text-senat-ink block">{{ $viewItem['file_risalah'] }}</span>
+                                            @php
+                                                $viewFileUrl = $viewItem['file_risalah'];
+                                                $viewIsLink = str_starts_with($viewFileUrl, '/') || str_starts_with($viewFileUrl, 'http://') || str_starts_with($viewFileUrl, 'https://');
+                                                $viewFileLabel = $viewIsLink ? basename(parse_url($viewFileUrl, PHP_URL_PATH) ?: $viewFileUrl) : $viewFileUrl;
+                                            @endphp
+                                            <div class="flex items-center justify-between gap-3 rounded-xl border border-senat-link/20 bg-senat-link/5 p-3.5">
+                                                <div class="min-w-0">
+                                                    <span class="block truncate text-[12.5px] font-bold text-senat-ink">{{ $viewFileLabel }}</span>
                                                     <span class="text-[11px] text-senat-muted">Dokumen Risalah Pengesahan Pleno</span>
                                                 </div>
-                                                <span class="rounded bg-senat-link px-3 py-1 text-[11px] font-semibold text-white">
-                                                    Tersimpan di Cloud
-                                                </span>
+                                                @if ($viewIsLink)
+                                                    <a href="{{ $viewFileUrl }}" target="_blank" rel="noopener"
+                                                       class="shrink-0 rounded-lg bg-senat-link px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-senat-link/90">
+                                                        Unduh Berkas
+                                                    </a>
+                                                @else
+                                                    <span class="shrink-0 rounded bg-senat-link px-3 py-1 text-[11px] font-semibold text-white">
+                                                        Tersimpan di Cloud
+                                                    </span>
+                                                @endif
                                             </div>
                                         @endif
                                     </div>

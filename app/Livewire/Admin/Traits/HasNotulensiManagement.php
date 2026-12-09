@@ -4,6 +4,8 @@ namespace App\Livewire\Admin\Traits;
 
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 
@@ -18,6 +20,9 @@ trait HasNotulensiManagement
     public ?int $notulensiUserId = 1;
     public string $notulensiIsi = '';
     public string $notulensiFile = '';
+    public $notulensiUpload = null;
+    public string $notulensiUploadName = '';
+    public bool $notulensiFromAi = false;
     public string $notulensiStatus = 'dipertimbangkan';
     public string $notulensiSearch = '';
     public string $notulensiFilterStatus = 'all';
@@ -111,6 +116,9 @@ trait HasNotulensiManagement
         $this->notulensiUserId = $this->userList[0]['id_user'] ?? 1;
         $this->notulensiIsi = '';
         $this->notulensiFile = '';
+        $this->notulensiUpload = null;
+        $this->notulensiUploadName = '';
+        $this->notulensiFromAi = false;
         $this->notulensiStatus = 'dipertimbangkan';
     }
 
@@ -123,21 +131,84 @@ trait HasNotulensiManagement
             $this->notulensiUserId = $item['id_user'] ?? 1;
             $this->notulensiIsi = $item['isi_notulensi'] ?? '';
             $this->notulensiFile = $item['file_risalah'] ?? '';
+            $this->notulensiUpload = null;
+            $this->notulensiUploadName = '';
+            $this->notulensiFromAi = false;
             $this->notulensiStatus = strtolower($item['status'] ?? 'dipertimbangkan');
             $this->isFormOpen = true;
         }
     }
 
+    public function updatedNotulensiUpload(): void
+    {
+        if (! $this->notulensiUpload) {
+            $this->notulensiUploadName = '';
+            return;
+        }
+
+        $validator = Validator::make(
+            ['notulensiUpload' => $this->notulensiUpload],
+            ['notulensiUpload' => 'file|mimes:pdf,doc,docx,xls,xlsx,ppt,pptx,txt,odt|max:15360']
+        );
+
+        if ($validator->fails()) {
+            $this->notulensiUpload = null;
+            $this->notulensiUploadName = '';
+            $this->flashMessage = 'Peringatan: Format berkas harus PDF, Word, Excel, PowerPoint, ODT, atau TXT (maksimal 15 MB).';
+            return;
+        }
+
+        $this->notulensiUploadName = $this->notulensiUpload->getClientOriginalName();
+    }
+
+    public function removeNotulensiFile(): void
+    {
+        $this->notulensiUpload = null;
+        $this->notulensiUploadName = '';
+        $this->notulensiFile = '';
+    }
+
     public function saveNotulensi(): void
     {
-        if (empty(trim($this->notulensiIsi))) {
-            $this->flashMessage = 'Peringatan: Jalannya pembahasan dan isi notulensi tidak boleh kosong!';
+        $hasUpload = $this->notulensiUpload !== null;
+        $hasExistingFile = trim($this->notulensiFile) !== '';
+        $hasText = trim($this->notulensiIsi) !== '';
+
+        if (! $hasUpload && ! $hasExistingFile && ! $hasText) {
+            $this->flashMessage = 'Peringatan: Silakan unggah berkas notulensi terlebih dahulu!';
             return;
         }
 
         if (! $this->notulensiRapatId) {
             $this->flashMessage = 'Peringatan: Silakan pilih sidang/rapat terkait!';
             return;
+        }
+
+        if ($hasUpload) {
+            $validator = Validator::make(
+                ['notulensiUpload' => $this->notulensiUpload],
+                ['notulensiUpload' => 'file|mimes:pdf,doc,docx,xls,xlsx,ppt,pptx,txt,odt|max:15360']
+            );
+
+            if ($validator->fails()) {
+                $this->flashMessage = 'Peringatan: Format berkas harus PDF, Word, Excel, PowerPoint, ODT, atau TXT (maksimal 15 MB).';
+                return;
+            }
+
+            $originalName = $this->notulensiUpload->getClientOriginalName();
+            $ext = strtolower((string) pathinfo($originalName, PATHINFO_EXTENSION));
+            $baseName = Str::slug((string) pathinfo($originalName, PATHINFO_FILENAME)) ?: 'notulensi';
+            $storedName = 'notulensi-' . time() . '-' . Str::random(6) . '-' . $baseName . ($ext !== '' ? '.' . $ext : '');
+
+            Storage::disk('public')->putFileAs('notulensi', $this->notulensiUpload, $storedName);
+            $this->notulensiFile = '/notulensi-files/' . $storedName;
+
+            if (! $hasText || str_starts_with(trim($this->notulensiIsi), 'Dokumen risalah sidang terlampir:')) {
+                $this->notulensiIsi = "Dokumen risalah sidang terlampir: {$originalName}.";
+            }
+        } elseif ($hasExistingFile && ! $hasText) {
+            $fileLabel = basename(parse_url($this->notulensiFile, PHP_URL_PATH) ?: $this->notulensiFile);
+            $this->notulensiIsi = "Dokumen risalah sidang terlampir: {$fileLabel}.";
         }
 
         $base = $this->getBackendUrl();
@@ -375,6 +446,9 @@ trait HasNotulensiManagement
         $this->notulensiRapatId = $this->rekamanRapatId ?: $this->notulensiRapatId;
         $this->notulensiStatus = 'dipertimbangkan';
         $this->notulensiFile = '';
+        $this->notulensiUpload = null;
+        $this->notulensiUploadName = '';
+        $this->notulensiFromAi = true;
         $this->selectedNotulensiId = null;
         $this->isFormOpen = true;
 

@@ -44,6 +44,16 @@ Route::get('/media/{filename}', function (string $filename) {
     return \Illuminate\Support\Facades\Storage::disk('public')->response('media/' . $safeName);
 })->where('filename', '[A-Za-z0-9._-]+');
 
+// Penyaji berkas lampiran notulensi dari disk public/notulensi (menghindari bentrok route storage.local Laravel 13)
+Route::get('/notulensi-files/{filename}', function (string $filename) {
+    $safeName = basename($filename);
+    if ($safeName === '' || ! \Illuminate\Support\Facades\Storage::disk('public')->exists('notulensi/' . $safeName)) {
+        abort(404);
+    }
+
+    return \Illuminate\Support\Facades\Storage::disk('public')->response('notulensi/' . $safeName);
+})->where('filename', '[A-Za-z0-9._-]+');
+
 // Manajemen anggota komisi — dialihkan/dikhususkan ke Admin Sekretariat (/admin?tab=Direktori+Komisi+%26+Anggota)
 Route::middleware(['portal.auth', 'portal.role:admin'])->group(function (): void {
     Route::post('/direktori-komisi/anggota', [PublicController::class, 'storeMember'])->name('public.directory.store');
