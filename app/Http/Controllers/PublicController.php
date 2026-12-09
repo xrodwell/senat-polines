@@ -75,8 +75,8 @@ class PublicController extends Controller
                 $posts[] = [
                     'slug' => \Illuminate\Support\Str::slug($item['judul']),
                     'title' => $item['judul'],
-                    'category' => 'Warta Senat',
-                    'excerpt' => \Illuminate\Support\Str::limit(strip_tags($item['isi']), 180),
+                    'category' => !empty($item['kategori']) ? (string) $item['kategori'] : 'Warta Senat',
+                    'excerpt' => !empty($item['ringkasan']) ? (string) $item['ringkasan'] : \Illuminate\Support\Str::limit(strip_tags($item['isi']), 180),
                     'thumbnail' => is_string($item['gambar'] ?? null) ? $item['gambar'] : null,
                 ];
             }

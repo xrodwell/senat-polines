@@ -245,15 +245,19 @@ class PublicNewsApi
         $attachments = is_array($item['lampiran'] ?? null) ? $item['lampiran'] : (is_array($item['attachments'] ?? null) ? $item['attachments'] : []);
         $author = $item['author'] ?? $item['user']['nama'] ?? 'Sekretariat Senat Polines';
 
+        $excerpt = ! empty($item['ringkasan'])
+            ? (string) $item['ringkasan']
+            : Str::limit(strip_tags($bodyText), 180);
+
         return [
             'id' => $item['id_berita'] ?? $item['id'] ?? 0,
             'title' => $title,
             'slug' => $slug,
-            'category' => $item['kategori'] ?? $item['category'] ?? 'Warta Senat',
+            'category' => ! empty($item['kategori']) ? (string) $item['kategori'] : ($item['category'] ?? 'Warta Senat'),
             'date' => $dateOnly,
             'published_at' => $dateStr,
             'status' => 'Terpublikasi',
-            'excerpt' => Str::limit(strip_tags($bodyText), 180),
+            'excerpt' => $excerpt,
             'thumbnail' => $thumbnail,
             'images' => $images,
             'attachments' => $attachments,

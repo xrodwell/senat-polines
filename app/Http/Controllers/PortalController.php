@@ -151,6 +151,7 @@ class PortalController extends Controller
         $result = PublicNewsApi::createNews((string) session('auth_token', ''), [
             'id_user' => (int) (auth()->id() ?: session('auth_user_id', 1)),
             'judul' => $validated['title'],
+            'kategori' => $validated['category'],
             'isi' => $validated['body'],
             'gambar' => $thumbnail,
             'galeri' => $thumbnail !== null ? [$thumbnail] : [],

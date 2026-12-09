@@ -1,5 +1,59 @@
 [
     {
+        "id": 501,
+        "title": "Uji Coba Berita Baru 6b18d1a494fef",
+        "slug": "uji-coba-berita-baru-6b18d1a494fef",
+        "category": "Warta Senat",
+        "date": "2026-12-09",
+        "status": "Terpublikasi",
+        "excerpt": "Ringkasan custom berita",
+        "thumbnail": "https://images.unsplash.com/photo-1541339907198-e08756dedf3f?auto=format&fit=crop&w=800&q=80",
+        "images": [
+            "https://images.unsplash.com/photo-1541339907198-e08756dedf3f?auto=format&fit=crop&w=800&q=80"
+        ],
+        "attachments": [],
+        "author": "Sekretariat Senat Polines",
+        "body": [
+            "Isi berita lengkap untuk pengujian publikasi warta senat polines."
+        ]
+    },
+    {
+        "id": 2,
+        "title": "tes",
+        "slug": "tes",
+        "category": "Warta Senat",
+        "date": "2026-12-09",
+        "status": "Terpublikasi",
+        "excerpt": "tes",
+        "thumbnail": "http://127.0.0.1:8000/storage/media/793ce4a9-cc61-47af-b839-b4c76e96cf73.jpg",
+        "images": [
+            "http://127.0.0.1:8000/storage/media/793ce4a9-cc61-47af-b839-b4c76e96cf73.jpg"
+        ],
+        "attachments": [],
+        "author": "Sekretariat Senat Polines",
+        "body": [
+            "tes"
+        ]
+    },
+    {
+        "id": 1,
+        "title": "senat keren",
+        "slug": "senat-keren",
+        "category": "Warta Senat",
+        "date": "2026-12-09",
+        "status": "Terpublikasi",
+        "excerpt": "senat rapat ",
+        "thumbnail": "https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=800&q=80",
+        "images": [
+            "https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=800&q=80"
+        ],
+        "attachments": [],
+        "author": "Sekretariat Senat Polines",
+        "body": [
+            "a"
+        ]
+    },
+    {
         "id": 20,
         "title": "wisuda",
         "slug": "wisuda",
@@ -284,46 +338,6 @@
         ],
         "images": [
             "https://images.unsplash.com/photo-1541339907198-e08756dedf3f?auto=format&fit=crop&w=800&q=80"
-        ],
-        "attachments": []
-    },
-    {
-        "id": 1,
-        "title": "Sidang Pleno Senat Akademik Penetapan Kurikulum Berbasis Industri dan MBKM 2026",
-        "slug": "sidang-pleno-senat-akademik-kurikulum-industri-mbkm-2026",
-        "category": "Sidang Pleno",
-        "date": "2026-10-27",
-        "status": "Terpublikasi",
-        "excerpt": "Senat Akademik Politeknik Negeri Semarang mengesahkan penyesuaian kurikulum vokasi berbasis link and match industri serta implementasi program magang bersertifikat nasional.",
-        "thumbnail": "https://images.unsplash.com/photo-1541339907198-e08756dedf3f?auto=format&fit=crop&w=800&q=80",
-        "author": "Sekretariat Senat Polines",
-        "body": [
-            "Senat Akademik Politeknik Negeri Semarang menyelenggarakan Sidang Pleno Terbuka dalam rangka penetapan pembaruan kurikulum vokasi semester ganjil tahun akademik 2026/2027.",
-            "Ketua Senat menegaskan pentingnya kolaborasi strategis antara program studi dengan mitra dunia usaha dan dunia industri (DUDI) demi menjamin keterserapan lulusan yang unggul dan adaptif.",
-            "Keputusan resmi persidangan dapat diakses dan diunduh oleh civitas akademika melalui menu Produk Hukum dan Regulasi Senat."
-        ],
-        "images": [
-            "https://images.unsplash.com/photo-1541339907198-e08756dedf3f?auto=format&fit=crop&w=800&q=80"
-        ],
-        "attachments": []
-    },
-    {
-        "id": 2,
-        "title": "Monitoring dan Evaluasi Capaian Pembelajaran di Jurusan Teknik Elektro dan Teknik Mesin oleh Komisi I",
-        "slug": "monev-pembelajaran-teknik-elektro-mesin-komisi-i",
-        "category": "Pengawasan Akademik",
-        "date": "2026-10-20",
-        "status": "Terpublikasi",
-        "excerpt": "Komisi I Senat Akademik Polines melaksanakan peninjauan lapangan berkala guna mengevaluasi efektivitas laboratorium praktik dan rasio instruktur vokasi terhadap mahasiswa tingkat akhir.",
-        "thumbnail": "https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=800&q=80",
-        "author": "Humas Komisi I",
-        "body": [
-            "Komisi I Senat Akademik Polines melaksanakan peninjauan lapangan berkala guna mengevaluasi efektivitas laboratorium praktik dan rasio instruktur vokasi terhadap mahasiswa tingkat akhir.",
-            "Rilis resmi Senat Akademik Politeknik Negeri Semarang. Pembahasan dan evaluasi capaian pembelajaran di jurusan teknik elektro dan teknik mesin oleh komisi i berlangsung dalam forum Sidang Pleno Senat dan dicatat dalam risalah resmi oleh Sekretariat Senat.",
-            "Dokumen lengkap, risalah sidang, dan lampiran keputusan dapat diakses melalui menu Arsip & Produk Hukum pada portal publik Senat Akademik Polines."
-        ],
-        "images": [
-            "https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=800&q=80"
         ],
         "attachments": []
     },

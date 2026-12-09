@@ -21,36 +21,84 @@ class NewsManagementTest extends TestCase
             ->test(AdminPreview::class)
             ->assertSet('active', 'Manajemen Berita & Siaran Pers')
             ->assertSee('Publikasi Warta & Berita Senat', false)
-            ->assertSee('Antrean Unggah Media', false)
-            ->assertSee('Tulis Berita', false)
-            ->assertSee('Pilih Berkas', false);
+            ->assertDontSee('Antrean Unggah Media', false)
+            ->assertDontSee('Media &amp; Berkas Tersimpan', false)
+            ->assertSee('Tulis Berita', false);
     }
 
-    public function test_news_form_has_a_viewport_bounded_modal_and_media_picker(): void
+    public function test_news_form_has_a_viewport_bounded_modal_and_direct_uploads(): void
     {
         Livewire::withQueryParams(['tab' => 'Manajemen Berita & Siaran Pers'])
             ->test(AdminPreview::class)
             ->call('openCreatePostModal')
             ->assertSee('max-h-[calc(100dvh-1rem)]', false)
             ->assertSee('Galeri Gambar Berita', false)
-            ->call('openMediaPicker')
-            ->assertSee('Pilih Media untuk Berita', false);
+            ->assertSee('Upload Foto dari Komputer', false)
+            ->assertDontSee('Pilih dari Media Tersimpan', false)
+            ->assertDontSee('Pilih Media untuk Berita', false);
     }
 
-    public function test_media_upload_queue_accepts_drag_and_drop_and_office_documents(): void
+    public function test_direct_file_upload_opens_file_manager_and_auto_attaches_to_post(): void
     {
-        Livewire::withQueryParams(['tab' => 'Manajemen Berita & Siaran Pers'])
+        Storage::fake('public');
+
+        $component = Livewire::withQueryParams(['tab' => 'Manajemen Berita & Siaran Pers'])
             ->test(AdminPreview::class)
-            ->assertSee('@drop.prevent.stop', false)
-            ->assertSee("\$wire.upload('mediaFile'", false)
+            ->call('openCreatePostModal')
+            ->assertSee('Upload Foto dari Komputer', false)
+            ->assertSee('Upload Berkas', false)
             ->assertSee('.docx', false)
             ->assertSee('.xlsx', false)
-            ->assertSee('.pptx', false);
+            ->assertSee('.pptx', false)
+            ->assertSee('Atur &amp; Edit Foto Berita', false);
+
+        $originalMedia = $component->instance()->getMediaList();
+
+        try {
+            $pngBytes = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+            $component->set('postImageUpload', UploadedFile::fake()->createWithContent('kegiatan-senat.png', $pngBytes));
+            $this->assertCount(1, $component->get('postImages'));
+            $this->assertFalse($component->get('showAddImageForm'));
+
+            $component->set('postAttachmentUpload', UploadedFile::fake()->create('notulen-rapat.pdf', 256, 'application/pdf'));
+            $this->assertCount(1, $component->get('postAttachments'));
+        } finally {
+            $component->call('saveMediaList', $originalMedia);
+        }
     }
 
     public function test_admin_can_create_new_news(): void
     {
         $uniqueTitle = 'Uji Coba Berita Baru ' . uniqid();
+        $created = false;
+
+        Http::fake(function ($request) use (&$created, $uniqueTitle) {
+            if ($request->method() === 'POST' && str_contains($request->url(), '/berita')) {
+                $created = true;
+                return Http::response([
+                    'id_berita' => 501,
+                    'judul' => $request['judul'],
+                    'kategori' => $request['kategori'],
+                    'ringkasan' => $request['ringkasan'],
+                    'isi' => $request['isi'],
+                    'tanggal_publish' => $request['tanggal_publish'],
+                ], 201);
+            }
+            if ($request->method() === 'GET' && str_contains($request->url(), '/berita')) {
+                return Http::response($created ? [[
+                    'id_berita' => 501,
+                    'judul' => $uniqueTitle,
+                    'kategori' => 'Warta Senat',
+                    'ringkasan' => 'Ringkasan custom berita',
+                    'isi' => 'Isi berita lengkap untuk pengujian publikasi warta senat polines.',
+                    'tanggal_publish' => '2026-12-09 10:00:00',
+                    'user' => ['nama' => 'Admin Senat'],
+                ]] : [], 200);
+            }
+            return Http::response([], 200);
+        });
+
+        session(['auth_token' => 'test-admin-token', 'auth_user_id' => 1]);
 
         Livewire::withQueryParams(['tab' => 'Manajemen Berita & Siaran Pers'])
             ->test(AdminPreview::class)
@@ -58,10 +106,17 @@ class NewsManagementTest extends TestCase
             ->assertSet('showPostModal', true)
             ->set('postTitle', $uniqueTitle)
             ->set('postCategory', 'Warta Senat')
+            ->set('postExcerpt', 'Ringkasan custom berita')
             ->set('postBody', 'Isi berita lengkap untuk pengujian publikasi warta senat polines.')
             ->call('savePost', true)
             ->assertSet('showPostModal', false)
             ->assertSee($uniqueTitle, false);
+
+        Http::assertSent(fn ($req) => $req->method() === 'POST'
+            && str_contains($req->url(), '/berita')
+            && $req['judul'] === $uniqueTitle
+            && $req['kategori'] === 'Warta Senat'
+            && $req['ringkasan'] === 'Ringkasan custom berita');
     }
 
     public function test_admin_can_save_news_as_a_draft(): void
@@ -151,12 +206,8 @@ class NewsManagementTest extends TestCase
 
         try {
             $component->call('saveMediaList', $media)
-                ->assertSee('Pratinjau berkas', false)
-                ->call('openMediaPreview', 'gallery-image-one')
-                ->assertSee('Gunakan di Berita', false)
                 ->call('addMediaToPost', 'gallery-image-one')
                 ->assertSet('postImages', ['https://example.test/meeting-one.jpg'])
-                ->call('openMediaPicker')
                 ->call('toggleMediaInPost', 'gallery-image-two')
                 ->assertSet('postImages', [
                     'https://example.test/meeting-one.jpg',
@@ -169,18 +220,33 @@ class NewsManagementTest extends TestCase
 
     public function test_admin_can_edit_existing_news(): void
     {
-        $repo = app(PostRepositoryInterface::class);
-        $posts = $repo->all();
-        $this->assertNotEmpty($posts);
-        $targetId = $posts[0]['id'];
-
         $updatedTitle = 'Judul Hasil Edit ' . uniqid();
+        $currentTitle = 'Berita Awal Backend';
+
+        Http::fake(function ($request) use (&$currentTitle, $updatedTitle) {
+            if ($request->method() === 'PUT' && str_contains($request->url(), '/berita/77')) {
+                $currentTitle = $request['judul'] ?? $updatedTitle;
+                return Http::response(['id_berita' => 77, 'judul' => $currentTitle], 200);
+            }
+            if ($request->method() === 'GET' && str_contains($request->url(), '/berita')) {
+                return Http::response([[
+                    'id_berita' => 77,
+                    'judul' => $currentTitle,
+                    'kategori' => 'Sidang Pleno',
+                    'isi' => 'Isi berita dari backend.',
+                    'tanggal_publish' => '2026-12-09 10:00:00',
+                ]], 200);
+            }
+            return Http::response([], 200);
+        });
+
+        session(['auth_token' => 'test-admin-token']);
 
         Livewire::withQueryParams(['tab' => 'Manajemen Berita & Siaran Pers'])
             ->test(AdminPreview::class)
-            ->call('openEditPostModal', $targetId)
+            ->call('openEditPostModal', 77)
             ->assertSet('showPostModal', true)
-            ->assertSet('editingPostId', (int)$targetId)
+            ->assertSet('editingPostId', 77)
             ->set('postTitle', $updatedTitle)
             ->call('savePost', true)
             ->assertSet('showPostModal', false)
@@ -383,17 +449,57 @@ class NewsManagementTest extends TestCase
 
     public function test_admin_can_toggle_publish_news(): void
     {
-        $repo = app(PostRepositoryInterface::class);
-        $posts = $repo->all();
-        $this->assertNotEmpty($posts);
-        $targetId = $posts[0]['id'];
+        $publishedAt = '2026-12-09 10:00:00';
+        Http::fake(function ($request) use (&$publishedAt) {
+            if ($request->method() === 'PUT' && str_contains($request->url(), '/berita/78')) {
+                $publishedAt = $request['tanggal_publish'] ?? null;
+                return Http::response(['id_berita' => 78], 200);
+            }
+            if ($request->method() === 'GET' && str_contains($request->url(), '/berita')) {
+                return Http::response([[
+                    'id_berita' => 78,
+                    'judul' => 'Berita Toggle Publish',
+                    'kategori' => 'Warta Senat',
+                    'isi' => 'Konten.',
+                    'tanggal_publish' => $publishedAt,
+                ]], 200);
+            }
+            return Http::response([], 200);
+        });
+
+        session(['auth_token' => 'test-admin-token']);
 
         Livewire::withQueryParams(['tab' => 'Manajemen Berita & Siaran Pers'])
             ->test(AdminPreview::class)
-            ->call('togglePublishPost', $targetId);
+            ->call('togglePublishPost', 78)
+            ->assertSee('dialihkan kembali ke status Draf', false);
 
-        $refreshed = collect($repo->all())->firstWhere('id', (int)$targetId);
-        $this->assertNotNull($refreshed);
+        $this->assertNull($publishedAt);
+    }
+
+    public function test_api_repository_returns_empty_when_backend_has_no_news_and_surfaces_auth_error(): void
+    {
+        Http::fake(function ($request) {
+            if ($request->method() === 'POST' && str_contains($request->url(), '/berita')) {
+                return Http::response(['message' => 'Unauthenticated.'], 401);
+            }
+            if ($request->method() === 'GET' && str_contains($request->url(), '/berita')) {
+                return Http::response(['data' => [], 'total' => 0], 200);
+            }
+
+            return Http::response([], 200);
+        });
+
+        $repo = app(PostRepositoryInterface::class);
+        $this->assertSame([], $repo->all());
+
+        Livewire::withQueryParams(['tab' => 'Manajemen Berita & Siaran Pers'])
+            ->test(AdminPreview::class)
+            ->call('openCreatePostModal')
+            ->set('postTitle', 'Berita Gagal Tanpa Token')
+            ->set('postBody', 'Isi berita.')
+            ->call('savePost', true)
+            ->assertSet('showPostModal', true);
     }
 
     public function test_admin_sees_an_error_when_publishing_fails(): void
@@ -478,5 +584,63 @@ class NewsManagementTest extends TestCase
             ->set('mediaFile', UploadedFile::fake()->create('dokumentasi.pdf', 10241, 'application/pdf'))
             ->call('saveMediaFile')
             ->assertHasErrors(['mediaFile' => 'max']);
+    }
+
+    public function test_image_input_hides_after_adding_photo_and_reopens_on_add_button(): void
+    {
+        Livewire::withQueryParams(['tab' => 'Manajemen Berita & Siaran Pers'])
+            ->test(AdminPreview::class)
+            ->call('openCreatePostModal')
+            ->assertSee('Tambahkan Tautan', false)
+            ->assertDontSee('+ Tambah Foto Baru', false)
+            ->set('postImageUrl', 'https://example.test/images/first.jpg')
+            ->call('addPostImageFromUrl')
+            ->assertSet('showAddImageForm', false)
+            ->assertSee('+ Tambah Foto Baru', false)
+            ->assertDontSee('Tambahkan Tautan', false)
+            ->call('openAddImageForm')
+            ->assertSet('showAddImageForm', true)
+            ->assertSee('Tambahkan Tautan', false)
+            ->call('closeAddImageForm')
+            ->assertSet('showAddImageForm', false);
+    }
+
+    public function test_photo_editor_saves_new_and_edited_post_images(): void
+    {
+        Storage::fake('public');
+
+        $tinyPngBase64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+        $component = Livewire::withQueryParams(['tab' => 'Manajemen Berita & Siaran Pers'])
+            ->test(AdminPreview::class)
+            ->call('openCreatePostModal');
+
+        $originalMedia = $component->instance()->getMediaList();
+
+        try {
+            // 1. Tambah foto baru hasil atur/crop dari File Manager
+            $component->call('saveCroppedImage', $tinyPngBase64, 'post-image-new', null, null, 'liputan-senat.png');
+            $imagesAfterCreate = $component->get('postImages');
+            $this->assertCount(1, $imagesAfterCreate);
+            $this->assertFalse($component->get('showAddImageForm'));
+            $this->assertStringContainsString('/media/', $imagesAfterCreate[0]);
+
+            // 2. Tambah foto kedua lalu edit foto tersebut & jadikan utama
+            $component->call('saveCroppedImage', $tinyPngBase64, 'post-image-new', null, null, 'foto-kedua.png');
+            $this->assertCount(2, $component->get('postImages'));
+
+            $component->call('saveCroppedImage', $tinyPngBase64, 'post-image', 1, null, 'foto-kedua-rotated.png');
+            $editedUrl = $component->get('postImages')[1];
+            $this->assertNotSame($imagesAfterCreate[0], $editedUrl);
+
+            $component->call('makePostImagePrimary', 1);
+            $this->assertSame($editedUrl, $component->get('postImages')[0]);
+            $this->assertSame($editedUrl, $component->get('postThumbnail'));
+
+            $relativePath = parse_url($editedUrl, PHP_URL_PATH);
+            $this->get($relativePath)->assertOk();
+        } finally {
+            $component->call('saveMediaList', $originalMedia);
+        }
     }
 }

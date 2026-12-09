@@ -88,3 +88,36 @@ window.decodeQrFromImage = async function(fileOrBlob) {
 
     return null;
 };
+
+window.openNewsPhotoCropperFromInput = function(inputEl, mode = 'post-image-new') {
+    const file = inputEl && inputEl.files ? inputEl.files[0] : null;
+    if (!file) return false;
+
+    const isImage = (file.type && file.type.startsWith('image/'))
+        || /\.(png|jpe?g|webp)$/i.test(file.name || '');
+
+    if (!isImage) {
+        return false;
+    }
+
+    if (file.size > 10 * 1024 * 1024) {
+        alert('Ukuran foto melebihi batas maksimal 10MB.');
+        inputEl.value = '';
+        return true;
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    window.dispatchEvent(new CustomEvent('open-news-cropper', {
+        detail: {
+            url: objectUrl,
+            isObjectUrl: true,
+            mode: mode,
+            index: null,
+            mediaId: null,
+            originalName: file.name || 'foto-berita.jpg',
+        },
+    }));
+
+    inputEl.value = '';
+    return true;
+};

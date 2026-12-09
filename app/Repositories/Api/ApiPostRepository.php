@@ -26,29 +26,71 @@ class ApiPostRepository implements PostRepositoryInterface
         return str_ends_with($apiUrl, '/api') ? $apiUrl : $apiUrl.'/api';
     }
 
+    private function http(int $timeout = 4): \Illuminate\Http\Client\PendingRequest
+    {
+        $req = Http::acceptJson()->timeout($timeout);
+        if ($token = session('auth_token')) {
+            $req = $req->withToken($token);
+        }
+
+        return $req;
+    }
+
+    private function resolvePublishTimestamp(?string $date): string
+    {
+        $dateOnly = $date ? substr(trim($date), 0, 10) : date('Y-m-d');
+        if ($dateOnly === date('Y-m-d')) {
+            return now()->format('Y-m-d H:i:s');
+        }
+
+        return $dateOnly . ' ' . now()->format('H:i:s');
+    }
+
+    private function formatBackendError(\Illuminate\Http\Client\Response $response, string $action): string
+    {
+        $status = $response->status();
+        if ($status === 401 || $status === 403) {
+            return "Sesi login Anda telah berakhir atau tidak memiliki izin Admin untuk {$action} berita (HTTP {$status}). Silakan Logout lalu Login kembali.";
+        }
+
+        $msg = $response->json('message');
+        return "Gagal {$action} berita di Backend (" . ($msg ?: "HTTP {$status}") . ').';
+    }
+
     public function all(): array
     {
         $apiUrl = $this->resolveBackendUrl();
 
         try {
-            $response = Http::timeout(2)->get("{$apiUrl}/berita");
+            $response = $this->http(3)->get("{$apiUrl}/berita", ['all' => 1]);
 
             if ($response->successful()) {
                 $raw = $response->json();
-                $items = $raw['data'] ?? (is_array($raw) && !isset($raw['current_page']) ? $raw : []);
+                $items = isset($raw['data']) && is_array($raw['data'])
+                    ? $raw['data']
+                    : (is_array($raw) && !isset($raw['current_page']) ? $raw : null);
 
-                if (!empty($items) && is_array($items)) {
+                if (is_array($items)) {
+                    if (empty($items)) {
+                        return [];
+                    }
+
                     $backendPosts = array_map(function ($b) {
                         $isPublished = !empty($b['tanggal_publish']);
+                        $bodyRaw = (string) ($b['isi'] ?? '');
+                        $excerpt = !empty($b['ringkasan'])
+                            ? (string) $b['ringkasan']
+                            : Str::limit(strip_tags($bodyRaw), 180);
+
                         return [
                             'id' => $b['id_berita'] ?? 1,
                             'title' => $b['judul'] ?? '',
                             'slug' => Str::slug($b['judul'] ?? 'berita-' . ($b['id_berita'] ?? 1)),
-                            'category' => 'Warta Senat',
-                            'date' => $isPublished ? substr($b['tanggal_publish'], 0, 10) : date('Y-m-d'),
+                            'category' => !empty($b['kategori']) ? (string) $b['kategori'] : 'Warta Senat',
+                            'date' => $isPublished ? substr((string) $b['tanggal_publish'], 0, 10) : (!empty($b['created_at']) ? substr((string) $b['created_at'], 0, 10) : date('Y-m-d')),
                             'published_at' => $isPublished ? $b['tanggal_publish'] : null,
                             'status' => $isPublished ? 'Terpublikasi' : 'Draf',
-                            'excerpt' => Str::limit(strip_tags($b['isi'] ?? ''), 180),
+                            'excerpt' => $excerpt,
                             'thumbnail' => !empty($b['gambar']) ? $b['gambar'] : 'https://images.unsplash.com/photo-1541339907198-e08756dedf3f?auto=format&fit=crop&w=800&q=80',
                             'images' => array_values(array_unique(array_filter(
                                 [$b['gambar'] ?? null, ...(is_array($b['galeri'] ?? null) ? $b['galeri'] : [])],
@@ -56,7 +98,7 @@ class ApiPostRepository implements PostRepositoryInterface
                             ))),
                             'attachments' => is_array($b['lampiran'] ?? null) ? $b['lampiran'] : [],
                             'author' => $b['user']['nama'] ?? 'Sekretariat Senat Polines',
-                            'body' => explode("\n\n", $b['isi'] ?? '')
+                            'body' => explode("\n\n", $bodyRaw),
                         ];
                     }, $items);
 
@@ -137,24 +179,34 @@ class ApiPostRepository implements PostRepositoryInterface
         $isPublished = ($data['status'] ?? 'Terpublikasi') === 'Terpublikasi';
 
         try {
-            $response = Http::timeout(3)->post("{$apiUrl}/berita", [
-                'id_user' => 1,
+            $response = $this->http(5)->post("{$apiUrl}/berita", [
+                'id_user' => (int) ($data['id_user'] ?? (auth()->id() ?: session('auth_user_id', 1))),
                 'judul' => $data['title'] ?? 'Warta Senat',
+                'kategori' => $data['category'] ?? 'Warta Senat',
+                'ringkasan' => !empty($data['excerpt']) ? $data['excerpt'] : null,
                 'isi' => $bodyText,
                 'gambar' => $data['thumbnail'] ?? null,
                 'galeri' => $data['images'] ?? [],
                 'lampiran' => $data['attachments'] ?? [],
-                'tanggal_publish' => $isPublished ? ($data['date'] ?? date('Y-m-d')) . ' ' . date('H:i:s') : null,
+                'tanggal_publish' => $isPublished ? $this->resolvePublishTimestamp($data['date'] ?? null) : null,
             ]);
-
-            if ($response->successful()) {
-                $created = $response->json();
-                if (isset($created['id_berita'])) {
-                    $data['id'] = (int)$created['id_berita'];
-                }
-            }
         } catch (\Throwable $e) {
             Log::warning('Gagal sinkronisasi create berita ke API backend: ' . $e->getMessage());
+            throw new \RuntimeException('Gagal menghubungi Backend API saat menyimpan berita: ' . $e->getMessage(), 0, $e);
+        }
+
+        if (! $response->successful()) {
+            Log::warning('Backend menolak create berita.', [
+                'status' => $response->status(),
+                'body' => $response->body(),
+            ]);
+            throw new \RuntimeException($this->formatBackendError($response, 'menyimpan'));
+        }
+
+        $created = $response->json();
+        $createdId = $created['id_berita'] ?? ($created['data']['id_berita'] ?? null);
+        if ($createdId !== null) {
+            $data['id'] = (int) $createdId;
         }
 
         return $this->fallback->create($data);
@@ -167,6 +219,12 @@ class ApiPostRepository implements PostRepositoryInterface
 
         if (isset($data['title'])) {
             $payload['judul'] = $data['title'];
+        }
+        if (isset($data['category'])) {
+            $payload['kategori'] = $data['category'];
+        }
+        if (array_key_exists('excerpt', $data)) {
+            $payload['ringkasan'] = !empty($data['excerpt']) ? $data['excerpt'] : null;
         }
         if (isset($data['body']) || isset($data['body_text'])) {
             $payload['isi'] = $data['body_text'] ?? (is_array($data['body']) ? implode("\n\n", $data['body']) : $data['body']);
@@ -181,34 +239,35 @@ class ApiPostRepository implements PostRepositoryInterface
             $payload['lampiran'] = $data['attachments'];
         }
         if (isset($data['status'])) {
-            $payload['tanggal_publish'] = $data['status'] === 'Terpublikasi' ? date('Y-m-d H:i:s') : null;
+            $payload['tanggal_publish'] = $data['status'] === 'Terpublikasi'
+                ? $this->resolvePublishTimestamp($data['date'] ?? null)
+                : null;
         }
 
-        $backendUpdated = false;
         if (!empty($payload)) {
             try {
-                $response = Http::timeout(3)->put("{$apiUrl}/berita/{$id}", $payload);
-                $backendUpdated = $response->successful();
-
-                if (! $backendUpdated) {
-                    Log::warning('Backend menolak update berita.', [
-                        'post_id' => $id,
-                        'status' => $response->status(),
-                    ]);
-                }
+                $response = $this->http(5)->put("{$apiUrl}/berita/{$id}", $payload);
             } catch (\Throwable $e) {
                 Log::warning('Gagal sinkronisasi update berita ke API backend: ' . $e->getMessage());
+                throw new \RuntimeException('Gagal menghubungi Backend API saat memperbarui berita: ' . $e->getMessage(), 0, $e);
+            }
+
+            if ($response->status() === 404) {
+                return false;
+            }
+
+            if (! $response->successful()) {
+                Log::warning('Backend menolak update berita.', [
+                    'post_id' => $id,
+                    'status' => $response->status(),
+                ]);
+                throw new \RuntimeException($this->formatBackendError($response, 'memperbarui'));
             }
         }
 
-        $localUpdated = $this->fallback->update($id, $data);
+        $this->fallback->update($id, $data);
 
-        if (! $localUpdated && ! $backendUpdated) {
-            $this->fallback->create(['id' => $id, ...$data]);
-            $localUpdated = true;
-        }
-
-        return $backendUpdated || $localUpdated;
+        return true;
     }
 
     public function delete(int|string $id): bool
@@ -216,12 +275,23 @@ class ApiPostRepository implements PostRepositoryInterface
         $apiUrl = $this->resolveBackendUrl();
 
         try {
-            Http::timeout(3)->delete("{$apiUrl}/berita/{$id}");
+            $response = $this->http(5)->delete("{$apiUrl}/berita/{$id}");
         } catch (\Throwable $e) {
             Log::warning('Gagal sinkronisasi delete berita ke API backend: ' . $e->getMessage());
+            throw new \RuntimeException('Gagal menghubungi Backend API saat menghapus berita: ' . $e->getMessage(), 0, $e);
         }
 
-        return $this->fallback->delete($id);
+        if ($response->status() === 404) {
+            return false;
+        }
+
+        if (! $response->successful()) {
+            throw new \RuntimeException($this->formatBackendError($response, 'menghapus'));
+        }
+
+        $this->fallback->delete($id);
+
+        return true;
     }
 
     public function publish(int|string $id): bool
@@ -229,13 +299,20 @@ class ApiPostRepository implements PostRepositoryInterface
         $apiUrl = $this->resolveBackendUrl();
 
         try {
-            Http::timeout(3)->put("{$apiUrl}/berita/{$id}", [
-                'tanggal_publish' => date('Y-m-d H:i:s'),
+            $response = $this->http(5)->put("{$apiUrl}/berita/{$id}", [
+                'tanggal_publish' => now()->format('Y-m-d H:i:s'),
             ]);
         } catch (\Throwable $e) {
             Log::warning('Gagal sinkronisasi publish berita ke API backend: ' . $e->getMessage());
+            throw new \RuntimeException('Gagal menghubungi Backend API saat mempublikasikan berita: ' . $e->getMessage(), 0, $e);
         }
 
-        return $this->fallback->publish($id);
+        if (! $response->successful()) {
+            throw new \RuntimeException($this->formatBackendError($response, 'mempublikasikan'));
+        }
+
+        $this->fallback->publish($id);
+
+        return true;
     }
 }

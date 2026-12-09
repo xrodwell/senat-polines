@@ -3,6 +3,8 @@
 namespace App\Livewire\Admin\Traits;
 
 use App\Contracts\PostRepositoryInterface;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 trait HasNewsAndMedia
@@ -23,6 +25,7 @@ trait HasNewsAndMedia
     public string $postAttachmentName = '';
     public string $postAttachmentUrl = '';
     public string $postAuthor = 'Sekretariat Senat Polines';
+    public bool $showAddImageForm = false;
     public bool $showMediaPicker = false;
     public bool $showMediaPreviewModal = false;
     public ?string $mediaPreviewId = null;
@@ -33,6 +36,8 @@ trait HasNewsAndMedia
 
     // Upload & Pengelolaan Media / Berkas
     public $mediaFile = null;
+    public $postImageUpload = null;
+    public $postAttachmentUpload = null;
     public string $mediaTitle = '';
 
 
@@ -75,6 +80,7 @@ trait HasNewsAndMedia
         )));
         $this->postAttachments = is_array($target['attachments'] ?? null) ? $target['attachments'] : [];
         $this->postAuthor = $target['author'] ?? 'Sekretariat Senat Polines';
+        $this->showAddImageForm = false;
 
         $this->showPostModal = true;
     }
@@ -101,6 +107,7 @@ trait HasNewsAndMedia
         $this->postAttachmentName = '';
         $this->postAttachmentUrl = '';
         $this->postAuthor = 'Sekretariat Senat Polines';
+        $this->showAddImageForm = false;
         $this->resetValidation();
     }
 
@@ -168,6 +175,8 @@ trait HasNewsAndMedia
             $this->closePostModal();
         } catch (\Illuminate\Validation\ValidationException $ve) {
             throw $ve;
+        } catch (\RuntimeException $re) {
+            $this->flashMessage = $re->getMessage();
         } catch (\Throwable $e) {
             Log::error('Gagal menyimpan berita dari panel admin.', ['exception' => $e]);
             $this->flashMessage = 'Gagal menyimpan berita. Silakan coba kembali.';
@@ -187,10 +196,19 @@ trait HasNewsAndMedia
 
         $newStatus = ($target['status'] ?? 'Terpublikasi') === 'Terpublikasi' ? 'Draf' : 'Terpublikasi';
 
-        $updated = $postsRepo->update($id, [
-            'status' => $newStatus,
-            'date' => date('Y-m-d'),
-        ]);
+        try {
+            $updated = $postsRepo->update($id, [
+                'status' => $newStatus,
+                'date' => $target['date'] ?? date('Y-m-d'),
+            ]);
+        } catch (\RuntimeException $re) {
+            $this->flashMessage = $re->getMessage();
+            return;
+        } catch (\Throwable $e) {
+            Log::error('Gagal memperbarui status berita.', ['exception' => $e]);
+            $this->flashMessage = 'Gagal memperbarui status berita. Silakan coba kembali.';
+            return;
+        }
 
         if (! $updated) {
             $this->flashMessage = 'Gagal memperbarui status berita. Silakan coba kembali.';
@@ -205,13 +223,82 @@ trait HasNewsAndMedia
     public function deletePost(int|string $id, ?PostRepositoryInterface $postsRepo = null): void
     {
         $postsRepo = $postsRepo ?? app(PostRepositoryInterface::class);
-        $postsRepo->delete($id);
-        $this->flashMessage = 'Berita berhasil dihapus.';
+        try {
+            $deleted = $postsRepo->delete($id);
+        } catch (\RuntimeException $re) {
+            $this->flashMessage = $re->getMessage();
+            return;
+        } catch (\Throwable $e) {
+            Log::error('Gagal menghapus berita.', ['exception' => $e]);
+            $this->flashMessage = 'Gagal menghapus berita. Silakan coba kembali.';
+            return;
+        }
+
+        $this->flashMessage = $deleted
+            ? 'Berita berhasil dihapus.'
+            : 'Berita tidak ditemukan di Backend.';
     }
 
     // ==========================================
     // Fitur Pilih & Simpan Berkas / Media
     // ==========================================
+
+    public function updatedMediaFile(): void
+    {
+        if ($this->mediaFile) {
+            $this->saveMediaFile();
+        }
+    }
+
+    public function updatedPostImageUpload(): void
+    {
+        if (! $this->postImageUpload) {
+            return;
+        }
+
+        try {
+            $this->validate([
+                'postImageUpload' => 'required|file|mimetypes:image/jpeg,image/png,image/webp|mimes:jpg,jpeg,png,webp|max:10240',
+            ], [
+                'postImageUpload.required' => 'Pilih foto terlebih dahulu.',
+                'postImageUpload.mimetypes' => 'Foto harus berformat JPG, PNG, atau WEBP.',
+                'postImageUpload.mimes' => 'Foto harus berformat JPG, PNG, atau WEBP.',
+                'postImageUpload.max' => 'Ukuran foto melebihi batas maksimal 10MB.',
+            ]);
+
+            $mediaItem = $this->storeUploadedMedia($this->postImageUpload);
+            $this->addPostImage($mediaItem['url']);
+            $this->postThumbnail = $this->postImages[0] ?? '';
+            $this->showAddImageForm = false;
+            $this->flashMessage = "Foto \"{$mediaItem['original_name']}\" ({$mediaItem['size']}) berhasil diunggah ke galeri berita.";
+        } finally {
+            $this->postImageUpload = null;
+        }
+    }
+
+    public function updatedPostAttachmentUpload(): void
+    {
+        if (! $this->postAttachmentUpload) {
+            return;
+        }
+
+        try {
+            $this->validate([
+                'postAttachmentUpload' => 'required|file|mimetypes:application/pdf,image/jpeg,image/png,image/webp,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation|mimes:pdf,jpg,jpeg,png,webp,doc,docx,xls,xlsx,ppt,pptx|max:10240',
+            ], [
+                'postAttachmentUpload.required' => 'Pilih berkas lampiran terlebih dahulu.',
+                'postAttachmentUpload.mimetypes' => 'Format lampiran harus berupa PDF, gambar, Word, Excel, atau PowerPoint.',
+                'postAttachmentUpload.mimes' => 'Format lampiran harus berupa PDF, gambar, Word, Excel, atau PowerPoint.',
+                'postAttachmentUpload.max' => 'Ukuran berkas melebihi batas maksimal 10MB.',
+            ]);
+
+            $mediaItem = $this->storeUploadedMedia($this->postAttachmentUpload);
+            $this->addPostAttachment($mediaItem);
+            $this->flashMessage = "Lampiran \"{$mediaItem['original_name']}\" ({$mediaItem['size']}) berhasil diunggah.";
+        } finally {
+            $this->postAttachmentUpload = null;
+        }
+    }
 
     public function saveMediaFile(): void
     {
@@ -225,8 +312,20 @@ trait HasNewsAndMedia
             'mediaFile.file' => 'Berkas tidak valid.',
         ]);
 
-        $origName = $this->mediaFile->getClientOriginalName();
-        $ext = match ($this->mediaFile->getMimeType()) {
+        $mediaItem = $this->storeUploadedMedia($this->mediaFile);
+        $this->mediaFile = null;
+        $this->flashMessage = "Berkas \"{$mediaItem['original_name']}\" ({$mediaItem['size']}) berhasil disimpan ke repositori media!";
+    }
+
+    /**
+     * Simpan file unggahan ke disk publik dan catat ke daftar media.
+     *
+     * @return array<string, mixed>
+     */
+    private function storeUploadedMedia($uploadedFile): array
+    {
+        $origName = $uploadedFile->getClientOriginalName();
+        $ext = match ($uploadedFile->getMimeType()) {
             'application/pdf' => 'pdf',
             'image/jpeg' => 'jpg',
             'image/png' => 'png',
@@ -241,12 +340,13 @@ trait HasNewsAndMedia
         };
         $safeName = Str::uuid() . '.' . $ext;
 
-        $path = $this->mediaFile->storeAs('media', $safeName, 'public');
+        $path = $uploadedFile->storeAs('media', $safeName, 'public');
         if (! $path) {
             throw new \RuntimeException('Berkas media gagal disimpan ke disk publik.');
         }
-        $url = asset('storage/' . $path);
-        $size = $this->formatFileSize($this->mediaFile->getSize());
+
+        $url = url('/media/' . $safeName);
+        $size = $this->formatFileSize($uploadedFile->getSize());
         $isImage = in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true);
 
         $mediaItem = [
@@ -263,8 +363,7 @@ trait HasNewsAndMedia
         array_unshift($list, $mediaItem);
         $this->saveMediaList($list);
 
-        $this->mediaFile = null;
-        $this->flashMessage = "Berkas \"{$origName}\" ({$size}) berhasil disimpan ke repositori media!";
+        return $mediaItem;
     }
 
     public function cancelMediaFile(): void
@@ -289,6 +388,7 @@ trait HasNewsAndMedia
 
         $this->addPostImage($url);
         $this->postThumbnail = $this->postImages[0] ?? '';
+        $this->showAddImageForm = false;
         $this->showMediaPicker = false;
         $this->flashMessage = 'Gambar ditambahkan ke dokumentasi berita.';
     }
@@ -313,6 +413,19 @@ trait HasNewsAndMedia
         $this->addPostImage($this->postImageUrl);
         $this->postThumbnail = $this->postImages[0] ?? '';
         $this->postImageUrl = '';
+        $this->showAddImageForm = false;
+    }
+
+    public function openAddImageForm(): void
+    {
+        $this->showAddImageForm = true;
+    }
+
+    public function closeAddImageForm(): void
+    {
+        $this->showAddImageForm = false;
+        $this->postImageUrl = '';
+        $this->resetErrorBag('postImageUrl');
     }
 
     public function removePostImage(int $index): void
@@ -325,6 +438,112 @@ trait HasNewsAndMedia
         $this->postThumbnail = $this->postImages[0] ?? '';
     }
 
+    public function makePostImagePrimary(int $index): void
+    {
+        if (! array_key_exists($index, $this->postImages) || $index === 0) {
+            return;
+        }
+
+        $chosen = $this->postImages[$index];
+        array_splice($this->postImages, $index, 1);
+        array_unshift($this->postImages, $chosen);
+        $this->postThumbnail = $this->postImages[0] ?? '';
+        $this->flashMessage = 'Gambar dipilih sebagai foto utama berita.';
+    }
+
+    public function saveCroppedImage(
+        string $croppedDataUrl,
+        string $mode = 'post-image',
+        ?int $postImageIndex = null,
+        ?string $mediaId = null,
+        string $originalName = 'foto-berita.jpg'
+    ): void {
+        if (! preg_match('/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+\/\r\n=]+)$/', trim($croppedDataUrl), $matches)) {
+            $this->flashMessage = 'Format hasil edit gambar tidak valid.';
+            return;
+        }
+
+        $binary = base64_decode(str_replace(["\r", "\n"], '', $matches[2]), true);
+        if ($binary === false || $binary === '') {
+            $this->flashMessage = 'Data hasil edit gambar gagal diproses.';
+            return;
+        }
+
+        if (strlen($binary) > 10 * 1024 * 1024) {
+            $this->flashMessage = 'Ukuran hasil edit foto melebihi batas maksimal 10MB.';
+            return;
+        }
+
+        $imgInfo = @getimagesizefromstring($binary);
+        $mime = is_array($imgInfo) ? ($imgInfo['mime'] ?? '') : '';
+        $ext = match ($mime) {
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'image/webp' => 'webp',
+            default => null,
+        };
+
+        if ($ext === null) {
+            $this->flashMessage = 'Hasil edit bukan berkas gambar yang valid.';
+            return;
+        }
+
+        $safeName = Str::uuid() . '.' . $ext;
+        $stored = Storage::disk('public')->put('media/' . $safeName, $binary);
+        if (! $stored) {
+            $this->flashMessage = 'Gagal menyimpan foto ke penyimpanan publik.';
+            return;
+        }
+
+        $url = url('/media/' . $safeName);
+        $size = $this->formatFileSize(strlen($binary));
+        $baseLabel = trim((string) pathinfo($originalName, PATHINFO_FILENAME)) ?: 'foto-berita';
+        $cropLabel = Str::endsWith($baseLabel, '-edit') ? "{$baseLabel}.{$ext}" : "{$baseLabel}-edit.{$ext}";
+
+        $mediaItem = [
+            'id' => Str::uuid()->toString(),
+            'name' => $safeName,
+            'original_name' => $cropLabel,
+            'url' => $url,
+            'size' => $size,
+            'type' => 'image',
+            'uploaded_at' => date('Y-m-d H:i'),
+        ];
+
+        $list = $this->getMediaList();
+        array_unshift($list, $mediaItem);
+        $this->saveMediaList($list);
+
+        if ($mode === 'post-image' && $postImageIndex !== null && array_key_exists($postImageIndex, $this->postImages)) {
+            $this->postImages[$postImageIndex] = $url;
+            $this->postThumbnail = $this->postImages[0] ?? '';
+            $this->flashMessage = "Foto berita berhasil diperbarui ({$size}).";
+            return;
+        }
+
+        if ($mode === 'post-image-new') {
+            $this->addPostImage($url);
+            $this->postThumbnail = $this->postImages[0] ?? '';
+            $this->showAddImageForm = false;
+            $this->flashMessage = "Foto \"{$cropLabel}\" ({$size}) berhasil diatur dan ditambahkan ke galeri berita.";
+            return;
+        }
+
+        if ($mode === 'media-to-post' || ($mode === 'media-preview' && $this->showPostModal)) {
+            if (! $this->showPostModal) {
+                $this->openCreatePostModal();
+            }
+            $this->addPostImage($url);
+            $this->postThumbnail = $this->postImages[0] ?? '';
+            $this->showAddImageForm = false;
+            $this->closeMediaPreview();
+            $this->flashMessage = "Foto hasil edit ({$size}) ditambahkan ke galeri berita.";
+            return;
+        }
+
+        $this->flashMessage = "Foto \"{$cropLabel}\" ({$size}) berhasil disimpan ke Media & Berkas Tersimpan.";
+    }
+
     public function openMediaPicker(): void
     {
         $this->showMediaPicker = true;
@@ -333,6 +552,9 @@ trait HasNewsAndMedia
     public function closeMediaPicker(): void
     {
         $this->showMediaPicker = false;
+        if (count($this->postImages) > 0) {
+            $this->showAddImageForm = false;
+        }
     }
 
     public function addMediaToPost(string $id): void
@@ -350,6 +572,7 @@ trait HasNewsAndMedia
         if (($media['type'] ?? '') === 'image') {
             $this->addPostImage($media['url']);
             $this->postThumbnail = $this->postImages[0] ?? '';
+            $this->showAddImageForm = false;
         } else {
             $this->addPostAttachment($media);
         }
