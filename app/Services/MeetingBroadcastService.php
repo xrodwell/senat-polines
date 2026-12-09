@@ -18,47 +18,47 @@ class MeetingBroadcastService
      */
     public function resolveLeaderForOrganizer(string $organizer): array
     {
-        $organizerLower = strtolower($organizer);
+        $organizerLower = strtolower(trim($organizer));
 
-        if (str_contains($organizerLower, 'badan pekerja') || str_contains($organizerLower, 'bp')) {
+        if (preg_match('/\b(?:badan\s+pekerja|bp)\b/i', $organizerLower) === 1) {
             return [
                 'title' => 'Ketua Badan Pekerja',
                 'name' => 'ANDI SETIAWAN , S.E., M.M.',
             ];
         }
 
-        if (str_contains($organizerLower, 'komisi 1') || str_contains($organizerLower, 'komisi i')) {
+        if (preg_match('/\bkomisi\s*(?:v|5)\b/i', $organizerLower) === 1) {
             return [
-                'title' => 'Ketua Komisi I',
-                'name' => 'TRI YUDANTORO , S.Kom., M.Kom.',
+                'title' => 'Ketua Komisi V',
+                'name' => 'Drs. AHMAD MUSTOFA , M.Ag.',
             ];
         }
 
-        if (str_contains($organizerLower, 'komisi 2') || str_contains($organizerLower, 'komisi ii')) {
-            return [
-                'title' => 'Ketua Komisi II',
-                'name' => 'Dr. JUMI , S.Kom., M.Kom.',
-            ];
-        }
-
-        if (str_contains($organizerLower, 'komisi 3') || str_contains($organizerLower, 'komisi iii')) {
-            return [
-                'title' => 'Ketua Komisi III',
-                'name' => 'Ir. RILES MELVY WATTIMENA , M.T., IPP.',
-            ];
-        }
-
-        if (str_contains($organizerLower, 'komisi 4') || str_contains($organizerLower, 'komisi iv')) {
+        if (preg_match('/\bkomisi\s*(?:iv|4)\b/i', $organizerLower) === 1) {
             return [
                 'title' => 'Ketua Komisi IV',
                 'name' => 'Dr. AMIN SUHARJONO , S.T., M.T.',
             ];
         }
 
-        if (str_contains($organizerLower, 'komisi 5') || str_contains($organizerLower, 'komisi v')) {
+        if (preg_match('/\bkomisi\s*(?:iii|3)\b/i', $organizerLower) === 1) {
             return [
-                'title' => 'Ketua Komisi V',
-                'name' => 'Drs. AHMAD MUSTOFA , M.Ag.',
+                'title' => 'Ketua Komisi III',
+                'name' => 'Ir. RILES MELVY WATTIMENA , M.T., IPP.',
+            ];
+        }
+
+        if (preg_match('/\bkomisi\s*(?:ii|2)\b/i', $organizerLower) === 1) {
+            return [
+                'title' => 'Ketua Komisi II',
+                'name' => 'Dr. JUMI , S.Kom., M.Kom.',
+            ];
+        }
+
+        if (preg_match('/\bkomisi\s*(?:i|1)\b/i', $organizerLower) === 1) {
+            return [
+                'title' => 'Ketua Komisi I',
+                'name' => 'TRI YUDANTORO , S.Kom., M.Kom.',
             ];
         }
 
@@ -105,26 +105,37 @@ class MeetingBroadcastService
     public function resolveEmail(array|string $recipient): string
     {
         if (is_string($recipient)) {
-            $name = $recipient;
+            $name = trim($recipient);
             $nip = '';
         } else {
-            if (!empty($recipient['email'])) {
-                return strtolower(trim($recipient['email']));
+            $explicitEmail = strtolower(trim((string) ($recipient['email'] ?? '')));
+            if ($explicitEmail !== '' && filter_var($explicitEmail, FILTER_VALIDATE_EMAIL) !== false) {
+                return $explicitEmail;
             }
-            $name = $recipient['nama'] ?? ($recipient['name'] ?? '');
-            $nip = $recipient['nim_nip'] ?? ($recipient['nip'] ?? '');
+            $name = trim((string) ($recipient['nama'] ?? ($recipient['name'] ?? '')));
+            $nip = trim((string) ($recipient['nim_nip'] ?? ($recipient['nip'] ?? '')));
         }
 
+        $nameLower = strtolower($name);
         foreach (SenatDirectory::LECTURER_DATA as $lecturerName => $data) {
-            if (!empty($nip) && ($data['nip'] ?? '') === $nip) {
+            if ($nip !== '' && $nip !== '-' && ($data['nip'] ?? '') === $nip) {
                 return $data['email'];
             }
-            if (Str::contains(strtolower($lecturerName), strtolower($name)) || Str::contains(strtolower($name), strtolower($lecturerName))) {
+            if ($nameLower !== '' && strtolower($lecturerName) === $nameLower) {
                 return $data['email'];
             }
         }
 
-        $clean = preg_replace('/[^a-zA-Z0-9]/', '', strtolower($name));
+        if (strlen($nameLower) >= 3) {
+            foreach (SenatDirectory::LECTURER_DATA as $lecturerName => $data) {
+                $lecturerLower = strtolower($lecturerName);
+                if (Str::contains($lecturerLower, $nameLower) || Str::contains($nameLower, $lecturerLower)) {
+                    return $data['email'];
+                }
+            }
+        }
+
+        $clean = preg_replace('/[^a-zA-Z0-9]/', '', $nameLower);
         return ($clean ?: 'anggota.senat') . '@polines.ac.id';
     }
 
@@ -188,6 +199,16 @@ class MeetingBroadcastService
                 $sampleMessage = $body;
             }
 
+            if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+                Log::warning("Alamat email broadcast sidang tidak valid: {$email}");
+                $logs[] = [
+                    'nama'   => $name,
+                    'email'  => $email,
+                    'status' => 'Gagal: Alamat email tidak valid',
+                ];
+                continue;
+            }
+
             try {
                 Mail::to($email, $name)->send(new MeetingInvitationMail(
                     bodyContent: $body,
@@ -213,9 +234,20 @@ class MeetingBroadcastService
             }
         }
 
+        $failed = max(0, $total - $sent);
+
+        Log::info('Ringkasan broadcast email sidang', [
+            'subject' => $subject,
+            'total' => $total,
+            'sent' => $sent,
+            'failed' => $failed,
+            'recipients' => array_map(fn ($l) => ($l['email'] ?? '-') . ' (' . ($l['status'] ?? '-') . ')', $logs),
+        ]);
+
         return [
             'total' => $total,
             'sent' => $sent,
+            'failed' => $failed,
             'sample_message' => $sampleMessage,
             'logs' => $logs,
         ];

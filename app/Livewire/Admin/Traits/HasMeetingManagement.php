@@ -215,6 +215,7 @@ trait HasMeetingManagement
                             'id_user' => $u['id_user'] ?? ($idx + 1),
                             'nama' => $u['nama'] ?? 'Anggota Senat',
                             'nim_nip' => $u['nim_nip'] ?? '-',
+                            'email' => !empty($u['email']) ? strtolower(trim((string) $u['email'])) : null,
                             'komisi' => $kom,
                             'role' => $u['role'] ?? 'anggota',
                         ];
@@ -236,10 +237,46 @@ trait HasMeetingManagement
         }
     }
 
+    /**
+     * Build an authenticated JSON HTTP client for backend meeting mutations.
+     */
+    private function backendMeetingHttp(int $timeout = 5): \Illuminate\Http\Client\PendingRequest
+    {
+        $req = Http::acceptJson()->timeout($timeout);
+        if ($token = session('auth_token')) {
+            $req = $req->withToken($token);
+        }
+        return $req;
+    }
+
+    /**
+     * Format broadcast outcome suffix so partial or total SMTP failures are surfaced.
+     */
+    private function formatBroadcastSummary(array $broadcastRes, string $successPrefix, string $failurePrefix): string
+    {
+        $sent = (int) ($broadcastRes['sent'] ?? 0);
+        $total = (int) ($broadcastRes['total'] ?? 0);
+        $failed = max(0, $total - $sent);
+
+        if ($total > 0 && $sent === 0) {
+            return "{$failurePrefix} (0/{$total} email terkirim — periksa konfigurasi SMTP / log).";
+        }
+        if ($failed > 0) {
+            return "{$successPrefix} ({$sent}/{$total} email terkirim, {$failed} gagal).";
+        }
+
+        return "{$successPrefix} ke {$sent} anggota senat.";
+    }
+
     public function createNewMeeting(): void
     {
         if (empty(trim($this->newMeetingTitle))) {
             $this->flashMessage = 'Peringatan: Judul/agenda sidang tidak boleh kosong!';
+            return;
+        }
+
+        if (empty(trim($this->newMeetingRoom))) {
+            $this->flashMessage = 'Peringatan: Ruangan/tempat sidang tidak boleh kosong!';
             return;
         }
 
@@ -268,11 +305,7 @@ trait HasMeetingManagement
                 'invited_user_ids' => $this->selectedLecturerIds,
             ];
 
-            $req = Http::acceptJson()->timeout(5);
-            if ($token = session('auth_token')) {
-                $req = $req->withToken($token);
-            }
-            $res = $req->post("{$base}/rapat", $payload);
+            $res = $this->backendMeetingHttp(5)->post("{$base}/rapat", $payload);
 
             if ($res->status() === 401 || $res->status() === 403) {
                 $this->flashMessage = 'Peringatan: Sesi login Anda telah berakhir atau tidak valid di Backend (HTTP ' . $res->status() . '). Silakan klik Logout lalu Login kembali sebagai Admin.';
@@ -319,12 +352,15 @@ trait HasMeetingManagement
 
         @set_time_limit(180);
 
-        if (empty($this->allLecturers)) {
-            $this->loadLecturersMaster();
-        }
+        // Selalu muat ulang daftar dosen agar perubahan email terbaru di DB ikut terbaca
+        $this->loadLecturersMaster();
 
         // Kirim Broadcast Email Undangan Otomatis kepada dosen yang dipilih
-        $invitedList = array_values(array_filter($this->allLecturers, fn($u) => in_array($u['id_user'], $this->selectedLecturerIds)));
+        $selectedIds = array_map('intval', $this->selectedLecturerIds);
+        $invitedList = array_values(array_filter(
+            $this->allLecturers,
+            fn($u) => in_array((int) ($u['id_user'] ?? 0), $selectedIds, true)
+        ));
         if (empty($invitedList)) {
             $invitedList = $this->allLecturers;
         }
@@ -332,7 +368,6 @@ trait HasMeetingManagement
         $broadcastService = app(\App\Services\MeetingBroadcastService::class);
         $broadcastRes = $broadcastService->broadcast($newMeetingItem, $invitedList, false);
 
-        $count = count($this->selectedLecturerIds);
         $createdTitle = $this->newMeetingTitle;
 
         $this->newMeetingTitle = '';
@@ -345,7 +380,11 @@ trait HasMeetingManagement
         $this->selectAllLecturers();
 
         $this->selectMeeting($newId);
-        $this->flashMessage = "✓ Agenda Sidang '{$createdTitle}' berhasil dijadwalkan dan broadcast email undangan telah dikirim ke {$broadcastRes['sent']} anggota senat.";
+        $this->flashMessage = $this->formatBroadcastSummary(
+            $broadcastRes,
+            "✓ Agenda Sidang '{$createdTitle}' berhasil dijadwalkan dan broadcast email undangan telah dikirim",
+            "✓ Agenda Sidang '{$createdTitle}' berhasil dijadwalkan, namun broadcast email undangan gagal dikirim"
+        );
     }
 
     public function loadLiveAttendanceData(MeetingRepositoryInterface $meetingsRepo, bool $force = false): void
@@ -471,7 +510,7 @@ trait HasMeetingManagement
     public function getDefaultLecturersList(): array
     {
         return [
-            ['id_user' => 1, 'nama' => 'Prof. Dr. Totok Prasetyo, B.Eng., M.T., IPU', 'nim_nip' => '196705101992031003', 'komisi' => 'Pimpinan Senat', 'role' => 'Ketua Senat'],
+            ['id_user' => 1, 'nama' => 'Dr. Sukamto, S.Kom., M.T.', 'nim_nip' => '197101172003121001', 'email' => 'sukamto@polines.ac.id', 'komisi' => 'Pimpinan Senat', 'role' => 'Ketua Senat'],
             ['id_user' => 2, 'nama' => 'Dr. Kurnianingsih, S.T., M.T.', 'nim_nip' => '197906152003122001', 'komisi' => 'Pimpinan Senat', 'role' => 'Sekretaris Senat'],
             ['id_user' => 3, 'nama' => 'Tri Yudantoro, S.Kom., M.Kom.', 'nim_nip' => '197103251999031002', 'komisi' => 'Komisi I', 'role' => 'Ketua Komisi I'],
             ['id_user' => 4, 'nama' => 'Anis Roihatin, S.T., M.T.', 'nim_nip' => '197304121998022001', 'komisi' => 'Komisi I', 'role' => 'Sekretaris Komisi I'],
@@ -547,8 +586,9 @@ trait HasMeetingManagement
             ];
 
             if ($this->editingMeetingId) {
-                $response = Http::timeout(5)->put("{$base}/rapat/{$this->editingMeetingId}", $payload);
+                $response = $this->backendMeetingHttp(5)->put("{$base}/rapat/{$this->editingMeetingId}", $payload);
                 if ($response->successful()) {
+                    ApiMeetingRepository::clearCache();
                     foreach ($this->availableMeetings as &$m) {
                         if (($m['id'] ?? 0) === $this->editingMeetingId) {
                             $m['title'] = $this->meetingTitle;
@@ -562,6 +602,9 @@ trait HasMeetingManagement
                         }
                     }
 
+                    @set_time_limit(180);
+                    $this->loadLecturersMaster();
+
                     // Kirim Broadcast Email Perubahan Jadwal
                     $updatedItem = [
                         'id' => $this->editingMeetingId,
@@ -574,19 +617,28 @@ trait HasMeetingManagement
                         'status' => $status,
                     ];
                     $invitedList = $this->getInvitedLecturersForMeeting($this->editingMeetingId);
+                    if (empty($invitedList)) {
+                        $invitedList = $this->allLecturers;
+                    }
                     $broadcastService = app(\App\Services\MeetingBroadcastService::class);
                     $broadcastRes = $broadcastService->broadcast($updatedItem, $invitedList, true);
 
-                    $this->flashMessage = "Berhasil memperbarui sidang: {$this->meetingTitle} dan broadcast email perubahan jadwal telah dikirim ke {$broadcastRes['sent']} anggota!";
+                    $this->flashMessage = $this->formatBroadcastSummary(
+                        $broadcastRes,
+                        "Berhasil memperbarui sidang: {$this->meetingTitle} dan broadcast email perubahan jadwal telah dikirim",
+                        "Berhasil memperbarui sidang: {$this->meetingTitle}, namun broadcast email perubahan jadwal gagal dikirim"
+                    );
                     $this->resetMeetingForm();
                 } else {
                     $this->flashMessage = 'Gagal memperbarui ke Backend: ' . ($response->json('message') ?? $response->body());
                 }
             } else {
-                $response = Http::timeout(5)->post("{$base}/rapat", $payload);
+                $response = $this->backendMeetingHttp(5)->post("{$base}/rapat", $payload);
                 if ($response->successful()) {
+                    ApiMeetingRepository::clearCache();
+                    $createdData = $response->json('data') ?? [];
                     $newItem = [
-                        'id' => rand(100, 999),
+                        'id' => $createdData['id_rapat'] ?? rand(100, 999),
                         'title' => $this->meetingTitle,
                         'organizer' => $this->meetingOrganizer,
                         'type' => $this->meetingType,
@@ -595,10 +647,18 @@ trait HasMeetingManagement
                         'room' => $this->meetingRoom,
                         'status' => $status,
                     ];
+
+                    @set_time_limit(180);
+                    $this->loadLecturersMaster();
+
                     $broadcastService = app(\App\Services\MeetingBroadcastService::class);
                     $broadcastRes = $broadcastService->broadcast($newItem, $this->allLecturers, false);
 
-                    $this->flashMessage = "Berhasil membuat jadwal sidang: {$this->meetingTitle} dan broadcast email undangan terkirim ke {$broadcastRes['sent']} anggota!";
+                    $this->flashMessage = $this->formatBroadcastSummary(
+                        $broadcastRes,
+                        "Berhasil membuat jadwal sidang: {$this->meetingTitle} dan broadcast email undangan terkirim",
+                        "Berhasil membuat jadwal sidang: {$this->meetingTitle}, namun broadcast email undangan gagal dikirim"
+                    );
                     $this->resetMeetingForm();
                 } else {
                     $this->flashMessage = 'Gagal menyimpan ke Backend: ' . ($response->json('message') ?? $response->body());
@@ -647,8 +707,13 @@ trait HasMeetingManagement
     {
         try {
             $base = $this->getBackendUrl();
-            $response = Http::timeout(5)->delete("{$base}/rapat/{$id}");
+            $response = $this->backendMeetingHttp(5)->delete("{$base}/rapat/{$id}");
             if ($response->successful()) {
+                ApiMeetingRepository::clearCache();
+                $this->availableMeetings = array_values(array_filter(
+                    $this->availableMeetings,
+                    fn($m) => (int) ($m['id'] ?? ($m['id_rapat'] ?? 0)) !== $id
+                ));
                 $this->flashMessage = "Sidang #{$id} berhasil dihapus dari database Backend!";
                 if ($this->editingMeetingId === $id) {
                     $this->resetMeetingForm();
@@ -753,9 +818,7 @@ trait HasMeetingManagement
 
         @set_time_limit(180);
 
-        if (empty($this->allLecturers)) {
-            $this->loadLecturersMaster();
-        }
+        $this->loadLecturersMaster();
 
         $service = app(\App\Services\MeetingBroadcastService::class);
         $invitedList = $this->getInvitedLecturersForMeeting($id);
@@ -765,7 +828,11 @@ trait HasMeetingManagement
 
         $res = $service->broadcast($meeting, $invitedList, false);
 
-        $this->flashMessage = "Broadcast email pengingat agenda sidang '{$meeting['title']}' berhasil dikirim ke {$res['sent']} anggota senat.";
+        $this->flashMessage = $this->formatBroadcastSummary(
+            $res,
+            "Broadcast email pengingat agenda sidang '{$meeting['title']}' berhasil dikirim",
+            "Broadcast email pengingat agenda sidang '{$meeting['title']}' gagal dikirim"
+        );
         $this->broadcastModalMeetingId = null;
         $this->broadcastPreviewText = null;
     }

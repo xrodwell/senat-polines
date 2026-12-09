@@ -23,19 +23,22 @@ class MeetingInvitationMail extends Mailable
      */
     public function build(): static
     {
-        $recipientName = $this->recipient['nama'] ?? ($this->recipient['name'] ?? 'Bapak/Ibu Anggota Senat');
-        $title = $this->meeting['title'] ?? ($this->meeting['nama_agenda'] ?? 'Sidang Senat Akademik');
-        $organizer = $this->meeting['organizer'] ?? ($this->meeting['penyelenggara'] ?? 'Senat Akademik');
-        $type = $this->meeting['type'] ?? ($this->meeting['jenis_rapat'] ?? 'Pleno');
-        $date = $this->meeting['date_formatted'] ?? ($this->meeting['date'] ?? '-');
-        $time = $this->meeting['time'] ?? '09:00 - 12:00 WIB';
-        $room = $this->meeting['room'] ?? ($this->meeting['tempat'] ?? 'Ruang Sidang Senat Polines');
+        $subjectEsc = e($this->meetingSubject);
+        $recipientName = e((string) ($this->recipient['nama'] ?? ($this->recipient['name'] ?? 'Bapak/Ibu Anggota Senat')));
+        $title = e((string) ($this->meeting['title'] ?? ($this->meeting['nama_agenda'] ?? 'Sidang Senat Akademik')));
+        $organizer = e((string) ($this->meeting['organizer'] ?? ($this->meeting['penyelenggara'] ?? 'Senat Akademik')));
+        $type = e((string) ($this->meeting['type'] ?? ($this->meeting['jenis_rapat'] ?? 'Pleno')));
+        $date = e((string) ($this->meeting['date_formatted'] ?? ($this->meeting['date'] ?? '-')));
+        $time = e((string) ($this->meeting['time'] ?? '09:00 - 12:00 WIB'));
+        $room = e((string) ($this->meeting['room'] ?? ($this->meeting['tempat'] ?? 'Ruang Sidang Senat Polines')));
         $leader = $this->meeting['leader'] ?? [
             'title' => 'Ketua Senat',
             'name'  => 'Dr. Sukamto, S.Kom., M.T.',
         ];
+        $leaderTitle = e((string) ($leader['title'] ?? 'Ketua Senat'));
+        $leaderName = e((string) ($leader['name'] ?? 'Dr. Sukamto, S.Kom., M.T.'));
 
-        $portalUrl = config('app.url', 'http://localhost:8000') . '/portal/login';
+        $portalUrl = e(rtrim((string) config('app.url', 'http://localhost:8000'), '/') . '/portal/login');
         $statusBadge = $this->isUpdate ? 'PEMBARUAN JADWAL' : 'SURAT UNDANGAN RESMI';
         $badgeBg = $this->isUpdate ? '#d97706' : '#0284c7';
 
@@ -45,7 +48,7 @@ class MeetingInvitationMail extends Mailable
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{$this->meetingSubject}</title>
+    <title>{$subjectEsc}</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b; -webkit-font-smoothing: antialiased;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f1f5f9; padding: 32px 16px;">
@@ -170,8 +173,8 @@ class MeetingInvitationMail extends Mailable
                                             Atas perhatian dan kehadiran Bapak/Ibu/Saudara, kami sampaikan terima kasih.
                                         </p>
                                         <div style="margin-top: 18px;">
-                                            <p style="margin: 0; font-size: 11.5px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">{$leader['title']},</p>
-                                            <p style="margin: 4px 0 0 0; font-size: 15px; font-weight: 800; color: #0f172a;">{$leader['name']}</p>
+                                            <p style="margin: 0; font-size: 11.5px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">{$leaderTitle},</p>
+                                            <p style="margin: 4px 0 0 0; font-size: 15px; font-weight: 800; color: #0f172a;">{$leaderName}</p>
                                             <p style="margin: 2px 0 0 0; font-size: 11.5px; color: #64748b;">Senat Akademik Politeknik Negeri Semarang</p>
                                         </div>
                                     </td>
