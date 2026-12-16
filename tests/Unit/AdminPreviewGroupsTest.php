@@ -19,7 +19,6 @@ class AdminPreviewGroupsTest extends TestCase
         ], AdminPreview::GROUPS['Manajemen Persidangan & Rapat']);
 
         $this->assertSame([
-            'Pengaturan Informasi & Hero',
             'Profil, Tupoksi & Struktur',
             'Direktori Komisi & Anggota',
             'Manajemen Berita & Siaran Pers',
