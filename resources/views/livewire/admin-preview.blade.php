@@ -151,7 +151,6 @@
                             'Kuorum & Kehadiran Anggota' => 'users',
                             'Risalah & Notulensi Sidang' => 'minutes',
                             'E-Voting & Pengambilan Keputusan' => 'vote',
-                            'Pengaturan Informasi & Hero' => 'image',
                             'Profil, Tupoksi & Struktur' => 'folder',
                             'Direktori Komisi & Anggota' => 'user',
                             'Manajemen Berita & Siaran Pers' => 'file-text',
@@ -303,11 +302,7 @@
             @elseif ($active === 'E-Voting & Pengambilan Keputusan')
                 @include('livewire.admin.tabs.evoting')
 
-            {{-- 7. SCREEN: Pengaturan Informasi & Hero --}}
-            @elseif ($active === 'Pengaturan Informasi & Hero')
-                @include('livewire.admin.tabs.pengaturan-informasi')
-
-            {{-- 8. SCREEN: Profil, Tupoksi & Struktur --}}
+            {{-- 7. SCREEN: Profil, Tupoksi & Struktur --}}
             @elseif ($active === 'Profil, Tupoksi & Struktur')
                 @include('livewire.admin.tabs.profil-struktur')
 
