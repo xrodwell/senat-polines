@@ -383,9 +383,15 @@
                                     </button>
                                 </div>
                                 <div class="p-5 space-y-3">
-                                    <div class="rounded-lg border border-blue-100 bg-blue-50/60 p-3 text-[11.5px] text-slate-700">
+                                    @php
+                                        $waConfigured = app(\App\Services\WhatsAppBroadcastService::class)->isConfigured();
+                                    @endphp
+                                    <div class="rounded-lg border border-blue-100 bg-blue-50/60 p-3 text-[11.5px] text-slate-700 space-y-1.5">
                                         <p class="m-0 leading-relaxed">
-                                            Undangan email resmi berdesain kartu terstruktur (agenda, waktu, ruangan, tautan portal) akan dikirimkan secara otomatis kepada seluruh dosen dan anggota senat yang terdaftar sebagai peserta sidang ini.
+                                            Undangan resmi (agenda, waktu, ruangan, tautan portal) dapat dikirim otomatis ke <strong>Email</strong> maupun <strong>WhatsApp Gateway</strong> untuk seluruh dosen dan anggota senat yang terdaftar sebagai peserta sidang ini.
+                                        </p>
+                                        <p class="m-0 text-[11px] font-medium {{ $waConfigured ? 'text-emerald-700' : 'text-amber-700' }}">
+                                            Status WhatsApp Gateway: {{ $waConfigured ? 'Aktif (Token API terpasang)' : 'Menunggu konfigurasi WHATSAPP_API_TOKEN di .env' }}
                                         </p>
                                     </div>
 
@@ -399,14 +405,25 @@
                                         </p>
                                     </div>
                                 </div>
-                                <div class="flex items-center justify-end gap-2 border-t border-senat-line bg-slate-50 px-5 py-3">
+                                <div class="flex flex-wrap items-center justify-end gap-2 border-t border-senat-line bg-slate-50 px-5 py-3">
                                     <button type="button" wire:click="closeBroadcastModal" class="h-8 rounded-md border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100">
                                         Tutup
                                     </button>
                                     <button type="button"
+                                            wire:click="sendBroadcastWhatsApp({{ $broadcastModalMeetingId }})"
+                                            wire:loading.attr="disabled"
+                                            wire:target="sendBroadcastWhatsApp,sendBroadcastEmail"
+                                            class="inline-flex h-8 items-center gap-1.5 rounded-md border border-emerald-600 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 shadow-xs disabled:opacity-50">
+                                        <span wire:loading.remove wire:target="sendBroadcastWhatsApp">Kirim Broadcast WA</span>
+                                        <span wire:loading wire:target="sendBroadcastWhatsApp" class="flex items-center gap-1.5">
+                                            <svg class="animate-spin h-3.5 w-3.5 text-emerald-700" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                                            <span>Mengirim WA...</span>
+                                        </span>
+                                    </button>
+                                    <button type="button"
                                             wire:click="sendBroadcastEmail({{ $broadcastModalMeetingId }})"
                                             wire:loading.attr="disabled"
-                                            wire:target="sendBroadcastEmail"
+                                            wire:target="sendBroadcastEmail,sendBroadcastWhatsApp"
                                             class="inline-flex h-8 items-center gap-1.5 rounded-md bg-[#116a3c] px-4 text-xs font-semibold text-white hover:bg-[#0d542f] shadow-xs disabled:opacity-50">
                                         <span wire:loading.remove wire:target="sendBroadcastEmail">Kirim Broadcast Sekarang</span>
                                         <span wire:loading wire:target="sendBroadcastEmail" class="flex items-center gap-1.5">

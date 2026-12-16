@@ -367,6 +367,7 @@ trait HasMeetingManagement
 
         $broadcastService = app(\App\Services\MeetingBroadcastService::class);
         $broadcastRes = $broadcastService->broadcast($newMeetingItem, $invitedList, false);
+        $waSuffix = $this->dispatchAutoWhatsAppBroadcast($newMeetingItem, $invitedList, false);
 
         $createdTitle = $this->newMeetingTitle;
 
@@ -384,7 +385,7 @@ trait HasMeetingManagement
             $broadcastRes,
             "✓ Agenda Sidang '{$createdTitle}' berhasil dijadwalkan dan broadcast email undangan telah dikirim",
             "✓ Agenda Sidang '{$createdTitle}' berhasil dijadwalkan, namun broadcast email undangan gagal dikirim"
-        );
+        ) . $waSuffix;
     }
 
     public function loadLiveAttendanceData(MeetingRepositoryInterface $meetingsRepo, bool $force = false): void
@@ -622,12 +623,13 @@ trait HasMeetingManagement
                     }
                     $broadcastService = app(\App\Services\MeetingBroadcastService::class);
                     $broadcastRes = $broadcastService->broadcast($updatedItem, $invitedList, true);
+                    $waSuffix = $this->dispatchAutoWhatsAppBroadcast($updatedItem, $invitedList, true);
 
                     $this->flashMessage = $this->formatBroadcastSummary(
                         $broadcastRes,
                         "Berhasil memperbarui sidang: {$this->meetingTitle} dan broadcast email perubahan jadwal telah dikirim",
                         "Berhasil memperbarui sidang: {$this->meetingTitle}, namun broadcast email perubahan jadwal gagal dikirim"
-                    );
+                    ) . $waSuffix;
                     $this->resetMeetingForm();
                 } else {
                     $this->flashMessage = 'Gagal memperbarui ke Backend: ' . ($response->json('message') ?? $response->body());
@@ -653,12 +655,13 @@ trait HasMeetingManagement
 
                     $broadcastService = app(\App\Services\MeetingBroadcastService::class);
                     $broadcastRes = $broadcastService->broadcast($newItem, $this->allLecturers, false);
+                    $waSuffix = $this->dispatchAutoWhatsAppBroadcast($newItem, $this->allLecturers, false);
 
                     $this->flashMessage = $this->formatBroadcastSummary(
                         $broadcastRes,
                         "Berhasil membuat jadwal sidang: {$this->meetingTitle} dan broadcast email undangan terkirim",
                         "Berhasil membuat jadwal sidang: {$this->meetingTitle}, namun broadcast email undangan gagal dikirim"
-                    );
+                    ) . $waSuffix;
                     $this->resetMeetingForm();
                 } else {
                     $this->flashMessage = 'Gagal menyimpan ke Backend: ' . ($response->json('message') ?? $response->body());
@@ -835,6 +838,64 @@ trait HasMeetingManagement
         );
         $this->broadcastModalMeetingId = null;
         $this->broadcastPreviewText = null;
+    }
+
+    public function sendBroadcastWhatsApp(int|string $meetingId): void
+    {
+        $id = (int) $meetingId;
+        $meeting = collect($this->availableMeetings)->first(fn($m) => (int)($m['id'] ?? ($m['id_rapat'] ?? 0)) === $id);
+        if (!$meeting) {
+            $repo = app(\App\Contracts\MeetingRepositoryInterface::class);
+            $meeting = collect($repo->all())->first(fn($m) => (int)($m['id'] ?? ($m['id_rapat'] ?? 0)) === $id);
+        }
+        if (!$meeting) {
+            $this->flashMessage = "Gagal: Data agenda sidang #{$id} tidak ditemukan.";
+            return;
+        }
+
+        $waService = app(\App\Services\WhatsAppBroadcastService::class);
+        if (!$waService->isConfigured()) {
+            $this->flashMessage = "Broadcast WhatsApp siap digunakan, tetapi WHATSAPP_API_TOKEN belum diisi pada file .env.";
+            $this->broadcastModalMeetingId = null;
+            $this->broadcastPreviewText = null;
+            return;
+        }
+
+        @set_time_limit(180);
+
+        $this->loadLecturersMaster();
+
+        $invitedList = $this->getInvitedLecturersForMeeting($id);
+        if (empty($invitedList)) {
+            $invitedList = $this->allLecturers;
+        }
+
+        $res = $waService->broadcast($meeting, $invitedList, false);
+
+        if ($res['sent'] > 0) {
+            $skippedNote = $res['skipped'] > 0 ? " ({$res['skipped']} tanpa nomor WA dilewati)" : '';
+            $this->flashMessage = "✓ Broadcast WhatsApp agenda sidang '{$meeting['title']}' berhasil dikirim ke {$res['sent']} dari {$res['total']} peserta{$skippedNote}.";
+        } else {
+            $this->flashMessage = "Broadcast WhatsApp agenda sidang '{$meeting['title']}' tidak terkirim ({$res['skipped']} tanpa nomor WA, {$res['failed']} gagal gateway).";
+        }
+
+        $this->broadcastModalMeetingId = null;
+        $this->broadcastPreviewText = null;
+    }
+
+    private function dispatchAutoWhatsAppBroadcast(array $meeting, array $recipients, bool $isUpdate): string
+    {
+        $waService = app(\App\Services\WhatsAppBroadcastService::class);
+        if (!$waService->isAutoBroadcastEnabled()) {
+            return '';
+        }
+
+        $res = $waService->broadcast($meeting, $recipients, $isUpdate);
+        if ($res['sent'] > 0) {
+            return " | WhatsApp: terkirim ke {$res['sent']}/{$res['total']} peserta.";
+        }
+
+        return " | WhatsApp: tidak ada nomor WA valid atau pengiriman gagal.";
     }
 
     public function closeBroadcastModal(): void
