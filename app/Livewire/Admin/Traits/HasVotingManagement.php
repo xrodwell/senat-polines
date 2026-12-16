@@ -276,31 +276,32 @@ trait HasVotingManagement
         $base = $this->getBackendUrl();
         $action = ($target === 'dibuka') ? 'buka' : 'tutup';
 
-        try {
-            if ($this->votingId) {
-                $response = Http::timeout(3)->acceptJson()->post("{$base}/voting/{$this->votingId}/{$action}");
-                if (! $response->successful()) {
-                    Http::timeout(3)->acceptJson()->put("{$base}/voting/{$this->votingId}", [
-                        'status' => $target,
-                    ]);
-                }
-            }
-            $this->votingStatus = $target;
-            if ($this->votingId) {
-                session(['admin_active_voting_id' => $this->votingId]);
-            }
-            $this->flashMessage = ($target === 'dibuka')
-                ? 'Sesi pemungutan suara resmi dibuka untuk seluruh anggota Senat.'
-                : 'Sesi pemungutan suara resmi ditutup dan dikunci.';
-        } catch (\Throwable $e) {
-            $this->votingStatus = $target;
-            if ($this->votingId) {
-                session(['admin_active_voting_id' => $this->votingId]);
-            }
-            $this->flashMessage = ($target === 'dibuka')
-                ? 'Sesi pemungutan suara resmi dibuka untuk seluruh anggota Senat.'
-                : 'Sesi pemungutan suara resmi ditutup dan dikunci.';
+        if (! $this->votingId) {
+            $this->flashMessage = 'Tidak ada sesi voting yang dipilih.';
+            return;
         }
+
+        if (! ($token = session('auth_token'))) {
+            $this->flashMessage = 'Gagal memperbarui sesi voting: sesi login tidak tersedia.';
+            return;
+        }
+
+        try {
+            $response = Http::timeout(3)->acceptJson()->withToken($token)->post("{$base}/voting/{$this->votingId}/{$action}");
+            if (! $response->successful()) {
+                $this->flashMessage = 'Gagal memperbarui sesi voting: ' . ($response->json('message') ?: 'HTTP ' . $response->status());
+                return;
+            }
+        } catch (\Throwable $e) {
+            $this->flashMessage = 'Gagal menghubungi server untuk memperbarui sesi voting.';
+            return;
+        }
+
+        $this->votingStatus = $target;
+        session(['admin_active_voting_id' => $this->votingId]);
+        $this->flashMessage = ($target === 'dibuka')
+            ? 'Sesi pemungutan suara resmi dibuka untuk seluruh anggota Senat.'
+            : 'Sesi pemungutan suara resmi ditutup dan dikunci.';
 
         foreach ($this->votingHistory as $index => $item) {
             if ((int) ($item['id_voting'] ?? $item['id'] ?? 0) === (int) $this->votingId) {
@@ -354,16 +355,24 @@ trait HasVotingManagement
     {
         $base = $this->getBackendUrl();
 
+        if (! ($token = session('auth_token'))) {
+            $this->flashMessage = 'Gagal menghapus sesi voting: sesi login tidak tersedia.';
+            return;
+        }
+
         try {
-            $res = Http::timeout(3)->acceptJson()->delete("{$base}/voting/{$id}");
-            if ($res->successful()) {
-                $this->flashMessage = "Sesi voting #{$id} berhasil dihapus dari sistem.";
-            } else {
-                $this->flashMessage = "Gagal menghapus sesi voting #{$id}.";
+            $res = Http::timeout(3)->acceptJson()->withToken($token)->delete("{$base}/voting/{$id}");
+            if (! $res->successful()) {
+                $this->flashMessage = "Gagal menghapus sesi voting #{$id}: " . ($res->json('message') ?: 'HTTP ' . $res->status());
+                return;
             }
         } catch (\Throwable $e) {
-            $this->flashMessage = "Gagal menghubungi server untuk menghapus sesi voting: " . $e->getMessage();
+            $this->flashMessage = 'Gagal menghubungi server untuk menghapus sesi voting.';
+            return;
         }
+
+        $this->flashMessage = "Sesi voting #{$id} berhasil dihapus dari sistem.";
+        $this->votingHistory = array_values(array_filter($this->votingHistory, fn ($item) => (int) ($item['id_voting'] ?? $item['id'] ?? 0) !== $id));
 
         if ((int) $this->votingId === $id || (int) session('admin_active_voting_id') === $id) {
             $this->votingId = null;
