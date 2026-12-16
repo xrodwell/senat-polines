@@ -72,12 +72,18 @@ class PortalAgendaTest extends TestCase
 
         $this->get(route('portal.agenda'))
             ->assertOk()
-            ->assertSee('Pilih &amp; Presensi', false)
-            ->assertSee('Kehadiran Anda: 1/2', false)
-            ->assertSee('NIP 196810252000121001', false)
-            ->assertSee('x-show="selectedMeeting"', false)
-            ->assertSee('Belum ada jadwal hari ini', false)
+            ->assertSee('Hari Ini', false)
+            ->assertSee('Riwayat Rapat', false)
+            ->assertSee('Sidang Pleno Kurikulum 2026', false)
+            ->assertSee('Belum ada riwayat rapat yang mengundang Anda.', false)
+            ->assertSee(route('portal.agenda.presensi', ['rapat' => 5]), false)
             ->assertDontSee('19700001', false);
+
+        $this->get(route('portal.agenda.presensi', ['rapat' => 5]))
+            ->assertOk()
+            ->assertSee('Sidang Pleno Kurikulum 2026', false)
+            ->assertSee('Ajukan Izin', false)
+            ->assertSee('Buka Kamera Live', false);
     }
 
     public function test_agenda_hari_ini_tab_shows_meeting_only_when_scheduled_today(): void
@@ -117,6 +123,6 @@ class PortalAgendaTest extends TestCase
         $this->get(route('portal.agenda'))
             ->assertOk()
             ->assertSee('Sidang Pleno Khusus Hari Ini', false)
-            ->assertDontSee('Belum ada jadwal hari ini', false);
+            ->assertDontSee('Tidak ada jadwal rapat hari ini yang mengundang Anda.', false);
     }
 }

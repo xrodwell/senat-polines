@@ -12,10 +12,11 @@ class AdminPreviewTest extends TestCase
     {
         parent::setUp();
         session([
-            'auth_token'     => 'test-token-admin',
-            'auth_user'      => ['id_user' => 1, 'nama' => 'Admin Senat', 'role' => 'admin'],
-            'auth_user_id'   => 1,
-            'auth_user_role' => 'admin',
+            'auth_token'            => 'test-token-admin',
+            'auth_token_checked_at' => time(),
+            'auth_user'             => ['id_user' => 1, 'nama' => 'Admin Senat', 'role' => 'admin'],
+            'auth_user_id'          => 1,
+            'auth_user_role'        => 'admin',
         ]);
     }
 
@@ -56,7 +57,7 @@ class AdminPreviewTest extends TestCase
 
         $this->assertSame(['Manajemen Persidangan & Rapat', 'Manajemen Publikasi & Portal Web'], array_keys($groups));
         $this->assertCount(6, $groups['Manajemen Persidangan & Rapat']);
-        $this->assertCount(7, $groups['Manajemen Publikasi & Portal Web']);
+        $this->assertCount(6, $groups['Manajemen Publikasi & Portal Web']);
 
         foreach (array_merge(...array_values($groups)) as $screen) {
             Livewire::test(AdminPreview::class)->assertSee($screen);

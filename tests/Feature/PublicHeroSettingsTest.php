@@ -26,7 +26,7 @@ class PublicHeroSettingsTest extends TestCase
         ]);
         $this->get('/')->assertOk()->assertSee('&lt;b&gt;Normatif &amp; Akademik&lt;/b&gt;', false)
             ->assertDontSee('<b>Normatif & Akademik</b>', false)->assertSee('&lt;script&gt;A&lt;/script&gt;', false)
-            ->assertSee('<span class="text-senat-orange">B &amp; C</span>', false)
+            ->assertSee('<span class="text-[#ecdfc3]">B &amp; C</span>', false)
             ->assertSee('&lt;b&gt;Description&lt;/b&gt;', false)->assertSee('&lt;i&gt;Profil&lt;/i&gt;', false)
             ->assertSee('Hukum &amp; Arsip', false)->assertDontSee('<script>A</script>', false)
             ->assertSee('src="https://images.example.com/hero.jpg?width=1600&amp;fit=cover"', false)
@@ -39,7 +39,7 @@ class PublicHeroSettingsTest extends TestCase
         foreach (['http://127.0.0.1:8001', 'http://127.0.0.1:8001/api', 'http://127.0.0.1:8001/api/'] as $base) {
             config(['services.backend_api.url' => $base]);
             $this->fakeHero(array_replace(HeroSettings::DEFAULTS, ['title' => 'Satu Baris', 'background_image' => '/images/custom-hero.jpg']));
-            $this->get('/')->assertOk()->assertSee('Satu Baris')->assertDontSee('<span class="text-senat-orange">', false)
+            $this->get('/')->assertOk()->assertSee('Satu Baris')->assertDontSee('<span class="text-[#ecdfc3]">', false)
                 ->assertSee('src="/images/custom-hero.jpg"', false);
             Http::assertSent(fn ($request) => $request->url() === 'http://127.0.0.1:8001/api/hero-settings');
         }
@@ -71,6 +71,11 @@ class PublicHeroSettingsTest extends TestCase
 
     public function test_frontend_and_backend_validation_contract_are_identical(): void
     {
-        $this->assertSame(file_get_contents(base_path('app/Support/HeroSettings.php')), file_get_contents(dirname(base_path()).'/Backend-Senat-Polines/app/Support/HeroSettings.php'));
+        $backendPath = dirname(base_path()).'/Backend-Senat-Polines/app/Support/HeroSettings.php';
+        if (! is_file($backendPath)) {
+            $this->markTestSkipped('Sibling Backend-Senat-Polines repository is not present locally.');
+        }
+
+        $this->assertSame(file_get_contents(base_path('app/Support/HeroSettings.php')), file_get_contents($backendPath));
     }
 }

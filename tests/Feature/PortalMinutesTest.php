@@ -8,6 +8,12 @@ use Tests\TestCase;
 
 class PortalMinutesTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        \App\Repositories\Api\ApiMeetingRepository::clearCache();
+    }
+
     protected function tearDown(): void
     {
         Http::swap(new \Illuminate\Http\Client\Factory());
