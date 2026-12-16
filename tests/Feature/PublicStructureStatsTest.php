@@ -23,7 +23,7 @@ class PublicStructureStatsTest extends TestCase
             '*' => Http::response(['data' => []]),
         ]);
 
-        foreach (['/profil/struktur-organisasi', '/profil', '/direktori-komisi'] as $uri) {
+        foreach (['/profil/struktur-organisasi', '/direktori-komisi'] as $uri) {
             $this->get($uri)
                 ->assertOk()
                 ->assertViewHas('direktori', function (array $direktori): bool {
@@ -49,7 +49,7 @@ class PublicStructureStatsTest extends TestCase
             });
     }
 
-    public function test_vision_committee_cards_link_card_to_structure_and_selengkapnya_to_directory(): void
+    public function test_vision_page_only_shows_vision_and_mission_without_committee_structure(): void
     {
         config(['services.backend_api.url' => 'http://example.test/api']);
         Http::fake([
@@ -70,7 +70,10 @@ class PublicStructureStatsTest extends TestCase
 
         $this->get('/profil')
             ->assertOk()
-            ->assertSee(route('public.profile.structure').'#tupoksi-KOM-I', false)
-            ->assertSee(route('public.directory', ['komisi' => 'KOM-I']), false);
+            ->assertSee('Visi &amp; Misi Senat Akademik', false)
+            ->assertSee('Visi Senat')
+            ->assertSee('Misi Strategis')
+            ->assertDontSee('Struktur Kerja')
+            ->assertDontSee('Komisi &amp; Badan Pekerja (BP) Senat Akademik', false);
     }
 }
