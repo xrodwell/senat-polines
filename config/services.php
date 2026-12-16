@@ -49,4 +49,12 @@ return [
         'redirect' => env('GOOGLE_REDIRECT_URI'),
         'sso_secret' => env('GOOGLE_SSO_SECRET'),
     ],
+
+    'whatsapp' => [
+        'enabled' => filter_var(env('WHATSAPP_BROADCAST_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
+        'endpoint' => rtrim((string) env('WHATSAPP_API_URL', 'https://api.fonnte.com/send'), '/'),
+        'token' => (string) env('WHATSAPP_API_TOKEN', ''),
+        'country_code' => (string) env('WHATSAPP_COUNTRY_CODE', '62'),
+        'timeout' => (int) env('WHATSAPP_TIMEOUT', 15),
+    ],
 ];

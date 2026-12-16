@@ -183,4 +183,78 @@ class MeetingBroadcastTest extends TestCase
 
         Mail::assertSent(\App\Mail\MeetingInvitationMail::class);
     }
+
+    public function test_whatsapp_service_normalizes_phone_and_handles_unconfigured_token(): void
+    {
+        config(['services.whatsapp.token' => '']);
+
+        $wa = app(\App\Services\WhatsAppBroadcastService::class);
+        $this->assertFalse($wa->isConfigured());
+        $this->assertSame('6281234567890', $wa->resolvePhone(['no_wa' => '0812-3456-7890']));
+        $this->assertSame('6281234567890', $wa->resolvePhone(['no_hp' => '+62 812 3456 7890']));
+        $this->assertNull($wa->resolvePhone(['nama' => 'Tanpa Nomor']));
+
+        Http::fake();
+        $res = $wa->broadcast(['title' => 'Rapat Pleno'], [['nama' => 'Dosen A', 'no_wa' => '081234567890']]);
+        $this->assertFalse($res['configured']);
+        $this->assertSame(0, $res['sent']);
+        Http::assertNothingSent();
+    }
+
+    public function test_whatsapp_service_and_admin_modal_send_via_gateway_when_configured(): void
+    {
+        config([
+            'services.whatsapp.enabled' => true,
+            'services.whatsapp.endpoint' => 'https://api.fonnte.com/send',
+            'services.whatsapp.token' => 'wa-test-token',
+            'services.whatsapp.country_code' => '62',
+        ]);
+
+        Http::fake([
+            'https://api.fonnte.com/send' => Http::response(['status' => true, 'id' => ['123']], 200),
+            '*' => Http::response([
+                'data' => [
+                    ['id_user' => 1, 'nama' => 'Dosen WA', 'no_hp' => '081234567890', 'email' => 'dosen@polines.ac.id'],
+                ],
+            ], 200),
+        ]);
+
+        $wa = app(\App\Services\WhatsAppBroadcastService::class);
+        $res = $wa->broadcast(
+            ['title' => 'Sidang Pleno WA', 'organizer' => 'Senat', 'date' => '2026-11-11', 'time' => '09:00 WIB', 'room' => 'Ruang Senat'],
+            [
+                ['nama' => 'Dosen WA', 'no_hp' => '081234567890'],
+                ['nama' => 'Dosen Tanpa WA'],
+            ]
+        );
+
+        $this->assertTrue($res['configured']);
+        $this->assertSame(1, $res['sent']);
+        $this->assertSame(1, $res['skipped']);
+
+        Http::assertSent(function ($request) {
+            return $request->url() === 'https://api.fonnte.com/send'
+                && $request->hasHeader('Authorization', 'wa-test-token')
+                && ($request['target'] ?? '') === '6281234567890'
+                && str_contains((string) ($request['message'] ?? ''), 'Sidang Pleno WA');
+        });
+    }
+
+    public function test_manual_whatsapp_broadcast_action_in_admin_shows_notice_when_token_missing(): void
+    {
+        config(['services.whatsapp.token' => '']);
+        Http::fake(['*' => Http::response([], 200)]);
+
+        $component = Livewire::test(AdminPreview::class)
+            ->call('select', 'Jadwal & Agenda Sidang');
+
+        $targetId = $component->get('availableMeetings')[0]['id'] ?? 1;
+
+        $component->call('previewBroadcast', $targetId)
+            ->assertSee('Kirim Broadcast WA')
+            ->call('sendBroadcastWhatsApp', $targetId)
+            ->assertSet('broadcastModalMeetingId', null);
+
+        $this->assertStringContainsString('WHATSAPP_API_TOKEN', $component->get('flashMessage'));
+    }
 }
